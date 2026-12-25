@@ -13,7 +13,7 @@ namespace LandingCoach
 {
     public class Updater
     {
-        public const int Version = 7;
+        public const int Version = 8;
         public string From = "https://raw.githubusercontent.com/definitelyarealuser/Landing-Coach/main/";
         // Same files, different GitHub servers. Used when the first address is down.
         public string Backup = "https://api.github.com/repos/definitelyarealuser/Landing-Coach/contents/";
@@ -23,22 +23,26 @@ namespace LandingCoach
 
         public class Release { public int Number; public Dictionary<string, string> Files = new Dictionary<string, string>(); }
 
-        byte[] Get(string name)
+        // Gets a file whose fingerprint matches. If one address has an old copy or is down, the other is tried.
+        byte[] Get(string name, string hash)
         {
-            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;     // TLS 1.2
-            for (int tries = 1; ; tries++)
+            WebException down = null; bool old = false;
+            for (int tries = 1; tries <= 2; tries++)
             {
-                try { return Fetch(From, name); }
-                catch (WebException)
+                foreach (string root in new string[] { From, Backup })
                 {
-                    try { return Fetch(Backup, name); }
-                    catch (WebException) { if (tries == 2) throw; System.Threading.Thread.Sleep(3000); }
+                    try { byte[] b = Fetch(root, name); if (Hash(b) == hash) return b; old = true; }
+                    catch (WebException e) { down = e; }
                 }
+                if (tries == 1) System.Threading.Thread.Sleep(3000);
             }
+            if (old) throw new InvalidDataException("The update is still being published. Try again in a few minutes.");
+            throw down;
         }
 
         static byte[] Fetch(string root, string name)
         {
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;     // TLS 1.2
             using (WebClient w = new WebClient())
             {
                 w.Headers.Add("User-Agent", "LandingCoach"); w.Headers.Add("Cache-Control", "no-cache");
@@ -48,9 +52,27 @@ namespace LandingCoach
         }
 
         // release.txt: the version number, then one "fingerprint path" line per file.
+        // Asks both addresses and believes the newest, because either can lag behind or be down.
         public Release Latest()
         {
-            string[] lines = Encoding.UTF8.GetString(Get("release.txt")).Replace("\r", "").Split('\n');
+            Release best = null; Exception trouble = null;
+            for (int tries = 1; tries <= 2 && best == null; tries++)
+            {
+                if (tries == 2) System.Threading.Thread.Sleep(3000);
+                foreach (string root in new string[] { Backup, From })
+                {
+                    try { Release r = Read(Fetch(root, "release.txt")); if (best == null || r.Number > best.Number) best = r; }
+                    catch (WebException e) { trouble = e; }
+                    catch (FormatException e) { trouble = e; }
+                }
+            }
+            if (best == null) throw trouble;
+            return best;
+        }
+
+        static Release Read(byte[] data)
+        {
+            string[] lines = Encoding.UTF8.GetString(data).Replace("\r", "").Split('\n');
             Release r = new Release(); r.Number = int.Parse(lines[0].Trim());
             for (int i = 1; i < lines.Length; i++)
             {
@@ -82,8 +104,7 @@ namespace LandingCoach
             {
                 string have = Local(dir, f.Key);
                 byte[] b = File.Exists(have) ? File.ReadAllBytes(have) : new byte[0];
-                if (Hash(b) != f.Value) b = Get(f.Key);
-                if (Hash(b) != f.Value) throw new InvalidDataException("The update is still being published. Try again in a few minutes.");
+                if (Hash(b) != f.Value) b = Get(f.Key, f.Value);
                 File.WriteAllBytes(Local(side, f.Key), b);
                 if (f.Key.EndsWith(".cs")) args.Append(" \"" + Local(side, f.Key) + "\"");
             }
