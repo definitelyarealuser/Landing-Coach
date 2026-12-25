@@ -7,7 +7,8 @@ Double-click "Play Demo". It flies a sloppy approach that recovers and lands,
 then one that ends in a go-around. It plays at double speed.
 
 USE IT WITH THE SIM
-1. In MSFS 2024, set the display to windowed or borderless, not full screen.
+1. Any display mode works with DirectX 12, full screen included. If the box
+   disappears in full screen, switch MSFS to DirectX 12 or borderless.
 2. Double-click "Start Landing Coach". Order doesn't matter.
 3. Load the Cessna 172 on a 4 or 5 mile final, or the 737 MAX on an 8 mile final.
    It knows which plane you're in.

@@ -73,6 +73,29 @@ namespace LandingCoach
         float scale = 1; bool tall; Point grab; int mode; float grabScale;
 
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
+        [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+        double topAt; int screenState = -1;
+
+        // A full screen sim can climb over other windows. Put the box back on top every half second,
+        // without moving it or taking the keyboard from the sim.
+        void StayOnTop(double now)
+        {
+            if (now < topAt || (ContextMenuStrip != null && ContextMenuStrip.Visible) || !IsHandleCreated) return;
+            topAt = now + 0.5;
+            try
+            {
+                SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200 | 0x0400);
+                int s; if (SHQueryUserNotificationState(out s) == 0 && (s == 3) != (screenState == 3))
+                {
+                    if (s == 3) WriteLog("a game took over the whole screen. Windows won't draw the box over it in this mode");
+                    else if (screenState == 3) WriteLog("the game gave the screen back");
+                    screenState = s;
+                }
+            }
+            catch (EntryPointNotFoundException) { topAt = double.MaxValue; }
+            catch (DllNotFoundException) { topAt = double.MaxValue; }
+        }
 
         public Box(string folder, bool startDemo)
         {
@@ -98,7 +121,7 @@ namespace LandingCoach
             menu.Items.Add("Close Landing Coach", null, delegate { Close(); });
             ContextMenuStrip = menu;
             if (startDemo) StartDemo();
-            timer.Interval = 50; timer.Tick += delegate { Tick(); Glide(); }; timer.Start();
+            timer.Interval = 50; timer.Tick += delegate { Tick(); if (!closing) { Glide(); StayOnTop(watch.Elapsed.TotalSeconds); } }; timer.Start();
         }
 
         // Clicking the box never takes the keyboard away from the sim.
