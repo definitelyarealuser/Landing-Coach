@@ -1,4 +1,4 @@
-LANDING COACH (Cessna 172)
+LANDING COACH (Cessna 172 and 737 MAX)
 
 Unzip the whole folder first. Don't run it from inside the zip.
 
@@ -9,7 +9,8 @@ then one that ends in a go-around. It plays at double speed.
 USE IT WITH THE SIM
 1. In MSFS 2024, set the display to windowed or borderless, not full screen.
 2. Double-click "Start Landing Coach". Order doesn't matter.
-3. Load the Cessna 172 on a 4 or 5 mile final to a runway.
+3. Load the Cessna 172 on a 4 or 5 mile final, or the 737 MAX on an 8 mile final.
+   It knows which plane you're in.
 The box wakes up when you're lined up within about 8 miles.
 
 THE BOX
@@ -21,7 +22,7 @@ Amber means fix this soon. Red means act now.
 Runway line: marker on the left means you're left of the runway.
 Vert speed: minus means going down.
 Big red arrow: go around. Full power, then climb.
-Eye: look outside, at the far end of the runway.
+Eye: look outside, ahead down the runway.
 Height is feet above the runway. The altimeter in the cockpit shows feet above
 sea level, so those two numbers won't match.
 
@@ -53,7 +54,9 @@ GOOD TO KNOW
 - For the sim only. Not for real flying.
 
 WHERE THINGS COME FROM
-Rules: FAA Airplane Flying Handbook, chapter 9. Cessna 172S handbook speeds.
-You can change the limits at the top of src\Coach.cs.
+Cessna: Cessna 172S handbook, then FAA Airplane Flying Handbook, chapters 8 and 9.
+737: Boeing data, FAA Airplane Flying Handbook, chapter 16, and the FAA aircraft
+database. The 737 is new and still being tuned.
+You can change the limits in src\Coach.cs and src\Plane.cs.
 Runways: OurAirports (public domain).
 SimConnect.dll: Microsoft's sim connector, from the Python SimConnect package.

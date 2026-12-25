@@ -1,7 +1,7 @@
 // The coaching rules. No window code and no sim code in here, so the rules can be tested alone.
 // Sources:
 //   AFH  = FAA Airplane Flying Handbook (FAA-H-8083-3C), chapter 9
-//   POH  = Cessna 172S pilot handbook figures. Check these against your own copy.
+//   POH  = Cessna 172S pilot handbook, section 4 (normal procedures) and section 2 (limits)
 //   AC   = FAA Advisory Circular 120-71 (stabilized approach)
 using System;
 using System.Collections.Generic;
@@ -16,7 +16,7 @@ namespace LandingCoach
     {
         public const double FinalSpeed = 65;        // POH: 60-70 knots with full flaps
         public const double FlapsUpSpeed = 70;      // POH: 65-75 knots with flaps up
-        public const double PatternSpeed = 90;      // 4 miles out
+        public const double PatternSpeed = 90;      // 4 miles out. AFH ch. 8: 70 to 90 knots in the pattern
         public const double SpeedOver = 10;         // AFH: +10 knots
         public const double SpeedUnder = 5;         // AFH: -5 knots
         public const double PathDegrees = 3.0;      // AFH: about a 3 degree path
@@ -24,8 +24,8 @@ namespace LandingCoach
         public const double DecideHeight = 500;     // AFH: aim to be steady by 500 feet in clear weather
         public const double GoAroundHeight = 300;   // AFH: in the pattern, go around if not steady below 300 feet
         public const double LastChance = 200;       // below this, "getting better" no longer buys time
-        public const double GoAroundFast = 15;      // knots over target
-        public const double GoAroundSlow = 10;      // knots under target
+        public const double GoAroundFast = 10;      // AFH: +10 knots over target
+        public const double GoAroundSlow = 5;       // AFH: -5 knots under target
         public const double GoAroundOff = 3;        // times the allowed height or runway line error
         public const double EyesOutHeight = 100;    // numbers disappear below this
         public const double AimPoint = 1000;        // feet past the start of the runway
@@ -36,7 +36,8 @@ namespace LandingCoach
     public class Flight
     {
         public double Lat, Lon, Alt, Ias, Gs, Vs, PitchUp, Track, Flaps, CgHeight, EngineType, Gross;
-        public bool OnGround, Stall;
+        public double Weight, SetSpeed, Throttle, N1, FlapNotch, StallSpeed, RadioHeight;
+        public bool OnGround, Stall, Autopilot, Autothrottle, GearDown, GearKnown, InCloud, SpoilersArmed;
         public string Title = "";
     }
 
@@ -119,10 +120,11 @@ namespace LandingCoach
 
     public class Coach
     {
+        Plane plane;
         readonly Runways runways;
         readonly string logDir;
         readonly Tracer trace;
-        double pLat = 999, pLon, pAlt, frozen, airborne; bool slept, fixing, helping; string heldCue = ""; int heldLevel; double heldAt;
+        double pLat = 999, pLon, pAlt, frozen, airborne; bool slept, fixing, helping; string setup; double plusSpeed, flapsFast; string heldCue = ""; int heldLevel; double heldAt;
         public RunwayEnd Rw;
         double t, trend, lastWorst, searchAt, vs, badFor, climbFor, message, speedTarget;
         bool primed, established, goAround, climbing, wasAir, landed;
@@ -157,13 +159,6 @@ namespace LandingCoach
             double h = f.Alt - e.AimElev;
             if (d < 0.3 || d > 8 || td > 35 || an > 12 || h < -50 || h > d * 510 + 800) return 1e9;
             return an + td * 0.5 + d * 0.3;
-        }
-
-        static bool IsCessna(Flight f)
-        {
-            string s = (f.Title ?? "").ToLowerInvariant();
-            if (s.Contains("172") || s.Contains("skyhawk")) return true;
-            return f.EngineType == 0 && f.Gross > 2200 && f.Gross < 2700;
         }
 
         void Reset()
@@ -215,7 +210,7 @@ namespace LandingCoach
             }
             pLat = f.Lat; pLon = f.Lon; pAlt = f.Alt;
             if (same) dt = 0;
-            t += dt;
+            t += dt; f0 = (f.Title ?? "").Replace(",", " ");
             if (!f.OnGround && f.Ias < 30) return Plain("Waiting for the flight to start.");
             if (!primed) { vs = f.Vs; primed = true; }
             vs += (f.Vs - vs) * Math.Min(1, dt / 0.8);
@@ -223,7 +218,10 @@ namespace LandingCoach
             bool touched = wasAir && !air; wasAir = air;
             slept = touched && Rw == null && airborne > 20; airborne = air ? airborne + dt : 0;
 
-            if (!IsCessna(f)) { if (Rw != null) Reset(); return Plain("This version only coaches the Cessna 172."); }
+            Plane now = Plane.For(f);
+            if (now != plane) { if (Rw != null) Reset(); plane = now; }
+            if (plane == null) return Plain("I can coach the Cessna 172 and the 737 MAX. This looks like another plane.");
+            double decide = plane.Jet && f.InCloud ? 1000 : plane.DecideHeight;       // FAA: steady by 1,000 feet in cloud, 500 in clear air
             if (message > 0) { message -= dt; if (message > 0 && !air) { View m = Plain(messageText); m.Kind = "landed"; return m; } message = 0; }
 
             double d = 0, side = 0, h = 0;
@@ -236,7 +234,7 @@ namespace LandingCoach
                 bool offRunway = air && d < 0.1 && Math.Abs(side) > 800;
                 if (past || turned || wide || offRunway || (climbing && h > 700)) Reset();
             }
-            if (air && !goAround && vs < 400 && t >= searchAt && (Rw == null || h > Rules.DecideHeight))
+            if (air && !goAround && vs < 400 && t >= searchAt && (Rw == null || h > decide))
             {
                 searchAt = t + 1; Find(f);
                 if (Rw != null) { Place(f, Rw, out d, out side); h = f.Alt - f.CgHeight - Rw.AimElev; }
@@ -248,52 +246,57 @@ namespace LandingCoach
             {
                 landed = true;
                 trace.Touchdown(t, h, side, Math.Abs(vs), Diff(f.Track, Rw.Heading));
-                messageText = "Down at " + N(R(Math.Abs(vs), 10)) + " feet/min. Hold the nose up, stay centered, brake gently.";
+                messageText = "Down at " + N(R(Math.Abs(vs), 10)) + (plane.Jet ? " feet/min. Lower the nose gently, reverse power, then brake." : " feet/min. Hold the nose up, stay centered, brake gently.");
                 AddLog(f, d, side, h, 0, 0, 0, "touchdown", true);
             }
             if (landed && air && h > 50) landed = false;
             if (landed)
             {
-                if (f.Gs < 25) { SaveLog("landed"); string m = messageText; Reset(); message = 15; messageText = m.Split('.')[0] + ". Nice, you're down."; View nd = Plain(messageText); nd.Kind = "landed"; return nd; }
+                if (f.Gs < plane.SlowRoll) { SaveLog("landed"); string m = messageText; Reset(); message = 15; messageText = m.Split('.')[0] + ". Nice, you're down."; View nd = Plain(messageText); nd.Kind = "landed"; return nd; }
                 View lv = Plain(messageText); lv.Kind = "landed"; lv.Left = Name(); return lv;
             }
 
             // ---- Targets ----
             double pathPerMile = Math.Tan(Rules.PathDegrees * Math.PI / 180) * 6076.12;
             double hT = Math.Max(0, d * pathPerMile);
-            double low = f.Flaps < 5 ? Rules.FlapsUpSpeed : Rules.FinalSpeed;
-            double raw = Math.Max(low, Math.Min(Rules.PatternSpeed, 65 + (d - 1.5) * 10));
-            if (speedTarget == 0 || Math.Abs(raw - speedTarget) > 3.5 || raw == low) speedTarget = R(raw, 5);
+            double low = plane.Final(f);
+            double raw = plane.Target(f, d, h);
+            if (plane.Jet) speedTarget = Math.Round(raw);
+            else if (speedTarget == 0 || Math.Abs(raw - speedTarget) > 3.5 || raw == low) speedTarget = R(raw, 5);
             double sT = speedTarget;
             double gs = Math.Max(30, f.Gs), onPath = gs * pathPerMile / 60;
             double sink = -vs;
             double need = d > 0.3 ? h / (d / gs * 60) : onPath;
             need = Math.Max(0, Math.Min(Rules.MaxSink, need));
-            double pT = PitchTarget(f.Flaps);
+            
 
             // ---- How far off ----
-            double hErr = h - hT, hTol = Math.Max(25, 37 * d), sErr = f.Ias - sT;
-            double cTol = Math.Max(40, 55 * d);
-            bool near = d < 3;
+            double hErr = h - hT, hTol = Math.Max(25, plane.PathTolerance * d), sErr = f.Ias - sT;
+            double pT = plane.Nose(f, sErr);
+            double cTol = Math.Max(40, plane.LineTolerance * d);
+            bool near = d < plane.NearMiles;
             double sBig = Math.Max(raw, sT), sLow = Math.Min(raw, sT);     // the target steps by 5, so give the benefit of the doubt
             if (Math.Abs(hErr) <= hTol) established = true;
             // Joining the path from below while holding height is normal, so it isn't "too low".
-            bool joining = !established && hErr < 0 && h > Rules.DecideHeight;
+            bool joining = !established && hErr < 0 && h > decide;
 
             // Color follows the slider exactly: marker outside the slot lights it, inside doesn't. No exceptions
             // for "already fixing it". The advice below takes that into account instead.
             int[] lv5 = new int[5];
-            double under = near ? Rules.SpeedUnder : 10, over = near ? Rules.SpeedOver : 15, vTol = 200;
+            double under = near ? Rules.SpeedUnder : 10, over = near ? plane.Over(d) : plane.FarTolerance, vTol = plane.SinkTolerance;
             if (joining) need = 0;
             double[] at = new double[5];
             at[0] = sErr > 0 ? Math.Max(0, f.Ias - sBig) / over : -Math.Max(0, sLow - f.Ias) / under;
             at[1] = hErr / hTol;
             at[2] = (need - sink) / vTol;
-            at[3] = (f.PitchUp - pT) / 7;                       // wide on purpose until tuned from real landings
+            at[3] = (f.PitchUp - pT) / plane.NoseTolerance;                       // wide on purpose until tuned from real landings
             at[4] = side / cTol;
             for (int i = 0; i < 5; i++) lv5[i] = Math.Abs(at[i]) > 1 ? 1 : 0;
-            if (f.Stall || f.Ias < low - Rules.SpeedUnder) { lv5[0] = 2; at[0] = Math.Min(at[0], -1.2); }
+            if (f.Stall || f.Ias < plane.Floor(f)) { lv5[0] = 2; at[0] = Math.Min(at[0], -1.2); }
             if (sink > Rules.MaxSink && h < 1000) { lv5[2] = 2; at[2] = Math.Min(at[2], -1.6); }
+            double limit = plane.FlapLimit(f.Flaps);
+            flapsFast = f.Ias > limit ? limit : 0;
+            if (flapsFast > 0) { lv5[0] = 2; at[0] = Math.Max(at[0], 1.2); }
             // Dropping slowly while below the path, or quickly while above it, is the way back.
             helping = !joining && (sink < need ? hErr < 0 : hErr > hTol * 0.3);
 
@@ -302,19 +305,22 @@ namespace LandingCoach
             if (h < Rules.EyesOutHeight && !goAround)
             {
                 AddLog(f, d, side, h, hT, sT, need, "eyes outside", false);
-                View e = Plain(h > 20 ? "Eyes outside. Look at the far end of the runway." : "Power to idle. Raise the nose slowly and hold it off.");
-                if (f.Stall && h > 20) { e.Cue = "Slow! Lower the nose and add power."; e.Level = 2; }
+                View e = Plain(h > plane.FlareHeight ? plane.Look : plane.Jet ? "Raise the nose 2 or 3 degrees. Power to idle." : "Power to idle. Raise the nose slowly and hold it off.");
+                if (f.Stall && h > plane.FlareHeight) { e.Cue = "Slow! Lower the nose and add power."; e.Level = 2; }
                 e.Kind = e.Level > 0 ? "message" : "eyes"; e.Left = Name(); return e;
             }
 
             // ---- Go around ----
             // How bad it is: 1 or more means go-around territory. While it's shrinking, you still have time.
-            double worst = Math.Max(Math.Max(sErr / Rules.GoAroundFast, -sErr / Rules.GoAroundSlow),
-                Math.Max(sink / Rules.MaxSink, Math.Max(Math.Abs(hErr) / hTol, Math.Abs(side) / cTol) / Rules.GoAroundOff));
+            double worst = Math.Max(Math.Max(sErr / plane.GoAroundFast, -sErr / plane.GoAroundSlow),
+                Math.Max(sink / Rules.MaxSink, Math.Max(Math.Abs(hErr) / hTol, Math.Abs(side) / cTol) / plane.GoAroundOff));
+            string notReady = plane.NotReady(f, h);
+            if (notReady != null) worst = Math.Max(worst, 1.01);
+            double gate = Math.Max(plane.GoAroundHeight, plane.Jet ? decide : 0);
             double change = dt > 0 ? Math.Max(-1, Math.Min(1, (worst - lastWorst) / dt)) : 0; lastWorst = worst;
             trend += (change - trend) * Math.Min(1, dt / 0.7);
-            bool improving = trend < -0.04 && h > Rules.LastChance;
-            if (h >= Rules.GoAroundHeight || h < 50 || worst < 1) badFor = 0;
+            bool improving = trend < -0.04 && h > (plane.Jet ? gate : plane.LastChance);
+            if (h >= gate || h < 50 || worst < 1) badFor = 0;
             else badFor = improving ? Math.Max(0, badFor - dt) : badFor + dt * (worst > 1.5 ? 3 : 1);    // really bad gets called sooner
             if (badFor >= Rules.GoAroundDelay) goAround = true;
             // Climbing away counts as going around. Climbing back up to the path doesn't.
@@ -328,6 +334,7 @@ namespace LandingCoach
             if (goAround) for (int i = 0; i < 5; i++) if (i != 3 && lv5[i] == 1 && !climbing) lv5[i] = 2;
             if (climbing) for (int i = 1; i < 5; i++) lv5[i] = 0;
 
+            setup = notReady; plusSpeed = sErr;
             v.Cue = Cue(f, lv5, d, side, sErr, hErr, sink, need, gs, onPath, joining, out v.Level);
             if (climbing) { v.Right = "Going around"; }
             else
@@ -345,7 +352,7 @@ namespace LandingCoach
                 else { heldCue = v.Cue; heldLevel = v.Level; heldAt = t; }
             }
             bool settled = v.Level == 0 && !joining && Math.Abs(sErr) < 6 && Math.Abs(sink - onPath) < 150 && Math.Abs(hErr) < hTol;
-            trace.Step(t, dt, f, v, h, settled);
+            trace.Step(t, dt, f, v, h, settled, plane.Floor(f) + 3);
             AddLog(f, d, side, h, hT, sT, need, v.Cue, false);
             return v;
         }
@@ -355,14 +362,7 @@ namespace LandingCoach
         static string Signed(double v) { return v == 0 ? "0" : (v > 0 ? "+" : "-") + N(Math.Abs(v)); }
         static string Deg(double p) { return Signed(Math.Round(p)) + "°"; }
 
-        // Starting estimates. The saved landing files are for tuning these.
-        static double PitchTarget(double flaps)
-        {
-            // Measured in steady descents in the MSFS 2024 172: +1.4 with flaps 10, -0.3 with flaps 20. The ends are estimates.
-            return Math.Max(-1.5, 3 - flaps * 0.15);
-        }
-
-        const string Columns = "seconds,miles_to_go,height,height_target,speed,speed_target,ground_speed,descent,descent_target,nose_up,feet_right_of_center,flaps,on_ground,lat,lon,altitude,raw_vertical_speed,track,cg_height,stall,lights_speed_height_vert_nose_line,message";
+        const string Columns = "seconds,miles_to_go,height,height_target,speed,speed_target,ground_speed,descent,descent_target,nose_up,feet_right_of_center,flaps,on_ground,lat,lon,altitude,raw_vertical_speed,track,cg_height,stall,weight,flap_notch,gear_down,autopilot,autothrottle,set_speed,throttle,n1,sim_stall_speed,radio_height,in_cloud,spoilers_armed,lights_speed_height_vert_nose_line,message";
 
         public void Finish() { Reset(); }
 
@@ -370,13 +370,21 @@ namespace LandingCoach
         string Cue(Flight f, int[] lv, double d, double side, double sErr, double hErr, double sink, double need, double gs, double onPath, bool joining, out int level)
         {
             level = 2;
-            if (climbing) { level = 0; return f.Ias < 60 ? "Lower the nose a little and build speed." : "Good climb. Raise the flaps one step at a time."; }
+            if (climbing) { level = 0; return f.Ias < plane.ClimbSpeed ? "Lower the nose a little and build speed." : plane.Jet ? "Good climb. Flaps 15, then gear up." : "Good climb. Raise the flaps one step at a time."; }
             bool isLow = lv[1] > 0 && hErr < 0 && !joining, isHigh = lv[1] > 0 && hErr > 0, fast = lv[0] > 0 && sErr > 0, slow = lv[0] > 0 && !fast;
             if (f.Stall || (lv[0] == 2 && slow))
-                return goAround ? "Go around. Full power, nose low until you speed up." : isHigh ? "Slow! Lower the nose." : "Slow! Lower the nose and add power.";
-            if (goAround) return "Go around. Full power, then climb.";
+                return goAround ? "Go around. Full power, nose low until you speed up." : isHigh ? "Slow! Lower the nose." : plane.Jet && !f.Stall ? "Slow! Add power now." : "Slow! Lower the nose and add power.";
+            if (goAround) return plane.Jet ? "Go around. Go-around power, nose up 15 degrees." : f.Flaps > 22 ? "Go around. Full power, flaps to 20, then climb." : "Go around. Full power, then climb.";      // Cessna handbook, balked landing
+            if (flapsFast > 0) return "Too fast for these flaps. Slow down below " + N(flapsFast) + ".";
+            if (setup != null) { level = Rw != null && setup.StartsWith("Landing gear") ? 2 : 1; return setup; }
             if (lv[2] == 2) return fast ? "Dropping too fast. Raise the nose gently." : "Dropping too fast. Add power and raise the nose slightly.";
             level = 1;
+            // The machine is flying: say what's off and where to look, not which control to move.
+            if (f.Autothrottle && (slow || fast) && !isLow && !isHigh) return (slow ? "You're slow" : "You're fast") + ". Check the speed set for the autothrottle.";
+            if (f.Autopilot && (isLow || isHigh)) return "You're " + (isLow ? "low" : "high") + ". Take over if the autopilot isn't fixing it.";
+            if (f.Autopilot && lv[4] > 0) return "You're " + (side < 0 ? "left" : "right") + " of the runway. Take over if the autopilot isn't fixing it.";
+            if (slow && plane.Jet) return "You're slow. Add power now, jets take time to respond.";
+            if (isLow && plane.Jet && !fast) return (fixing = sink < onPath - (fixing ? 20 : 150)) ? "You're low, but fixing it. Hold this." : "You're low. Add power and raise the nose together.";
             if (slow) return "You're a little slow. Lower the nose slightly.";
             if (isLow && fast) return "You're fast and low. Raise the nose gently.";
             if (isHigh && fast) return "You're high and fast. Reduce power.";
@@ -393,7 +401,7 @@ namespace LandingCoach
             if (joining) { level = lv[2] > 0 ? 1 : 0; return lv[2] > 0 ? "Too early to go down. Level off and hold this height." : "Hold this height until you meet the path down."; }
             if (lv[2] > 0 && helping) { level = 0; return "Hold this. You're getting back to the path."; }
             if (lv[2] > 0) return sink > need ? "Dropping a bit fast. Add a little power." : "Start down. Reduce power a little.";
-            if (lv[3] > 0) return f.PitchUp > PitchTarget(f.Flaps) ? "Nose is high. Check your speed." : "Nose is low. Check your speed.";
+            if (lv[3] > 0) return f.PitchUp > plane.Nose(f, plusSpeed) ? "Nose is high. Check your speed." : "Nose is low. Check your speed.";
             level = 0;
             return "On target. Hold this.";
         }
@@ -407,9 +415,12 @@ namespace LandingCoach
                 t.ToString("0.00", CultureInfo.InvariantCulture), d.ToString("0.000", CultureInfo.InvariantCulture), N(h), N(hT), N(f.Ias), N(sT), N(f.Gs), N(-vs), N(need),
                 f.PitchUp.ToString("0.0", CultureInfo.InvariantCulture), N(side), N(f.Flaps), f.OnGround ? "1" : "0", f.Lat.ToString("0.000000", CultureInfo.InvariantCulture), f.Lon.ToString("0.000000", CultureInfo.InvariantCulture),
                 f.Alt.ToString("0.0", CultureInfo.InvariantCulture), f.Vs.ToString("0", CultureInfo.InvariantCulture), f.Track.ToString("0.0", CultureInfo.InvariantCulture), f.CgHeight.ToString("0.0", CultureInfo.InvariantCulture), f.Stall ? "1" : "0",
+                N(f.Weight), f.FlapNotch.ToString("0", CultureInfo.InvariantCulture), f.GearDown ? "1" : "0", f.Autopilot ? "1" : "0", f.Autothrottle ? "1" : "0", N(f.SetSpeed),
+                f.Throttle.ToString("0.0", CultureInfo.InvariantCulture), f.N1.ToString("0.0", CultureInfo.InvariantCulture), f.StallSpeed.ToString("0.0", CultureInfo.InvariantCulture), N(f.RadioHeight), f.InCloud ? "1" : "0", f.SpoilersArmed ? "1" : "0",
                 string.Join(" ", new string[] { shown[0].ToString(), shown[1].ToString(), shown[2].ToString(), shown[3].ToString(), shown[4].ToString() }), "\"" + cue + "\"" }));
         }
 
+        string f0 = "";
         void SaveLog(string how)
         {
             if (Rw != null)
@@ -423,11 +434,11 @@ namespace LandingCoach
                         Directory.CreateDirectory(logDir);
                         string stem = name.Substring(0, name.Length - 4);
                         for (int i = 2; File.Exists(Path.Combine(logDir, name)); i++) name = stem + "_" + i + ".csv";
-                        File.WriteAllText(Path.Combine(logDir, name), "# " + Name() + ", " + how + "\r\n" + Columns + "\r\n" + log);
+                        File.WriteAllText(Path.Combine(logDir, name), "# " + (plane == null ? "" : plane.Name + ", ") + f0 + ", " + Name() + ", " + how + "\r\n" + Columns + "\r\n" + log);
                     }
                     catch (Exception) { }
                 }
-                trace.Finish(Name(), how, name, PitchTarget);
+                trace.Finish((plane == null ? "" : plane.Name + ", ") + Name(), how, name, plane == null ? (Func<double, double>)null : plane.NoseSteady);
             }
             log.Length = 0; rows = 0;
         }

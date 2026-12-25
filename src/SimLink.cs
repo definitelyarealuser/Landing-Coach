@@ -23,11 +23,14 @@ namespace LandingCoach
             {"AIRSPEED INDICATED","knots"}, {"GROUND VELOCITY","knots"}, {"VERTICAL SPEED","feet per minute"},
             {"PLANE PITCH DEGREES","degrees"}, {"GPS GROUND TRUE TRACK","degrees"}, {"PLANE HEADING DEGREES TRUE","degrees"},
             {"TRAILING EDGE FLAPS LEFT ANGLE","degrees"}, {"STATIC CG TO GROUND","feet"}, {"ENGINE TYPE","enum"},
-            {"MAX GROSS WEIGHT","pounds"}, {"SIM ON GROUND","bool"}, {"STALL WARNING","bool"} };
+            {"MAX GROSS WEIGHT","pounds"}, {"SIM ON GROUND","bool"}, {"STALL WARNING","bool"},
+            {"TOTAL WEIGHT","pounds"}, {"FLAPS HANDLE INDEX","number"}, {"GEAR HANDLE POSITION","bool"}, {"AUTOPILOT MASTER","bool"},
+            {"AUTOTHROTTLE ACTIVE","bool"}, {"AUTOPILOT AIRSPEED HOLD VAR","knots"}, {"GENERAL ENG THROTTLE LEVER POSITION:1","percent"},
+            {"TURB ENG N1:1","percent"}, {"DESIGN SPEED VS0","knots"}, {"RADIO HEIGHT","feet"}, {"AMBIENT IN CLOUD","bool"}, {"SPOILERS ARMED","bool"} };
 
         IntPtr h = IntPtr.Zero;
-        readonly double[] val = new double[15];
-        readonly bool[] got = new bool[15];
+        readonly double[] val = new double[27];
+        readonly bool[] got = new bool[27];
         string title = "";
         public string Problem = "";
         public Action<string> Log = delegate { };
@@ -90,6 +93,8 @@ namespace LandingCoach
             f.Track = got[7] && val[4] > 20 ? val[7] : val[8];
             f.Flaps = val[9]; f.CgHeight = val[10]; f.EngineType = got[11] ? val[11] : -1; f.Gross = val[12];
             f.OnGround = val[13] > 0.5; f.Stall = val[14] > 0.5 && val[13] < 0.5; f.Title = title;
+            f.Weight = val[15]; f.FlapNotch = val[16]; f.GearDown = val[17] > 0.5; f.GearKnown = got[17]; f.Autopilot = val[18] > 0.5; f.Autothrottle = val[19] > 0.5;
+            f.SetSpeed = val[20]; f.Throttle = val[21]; f.N1 = val[22]; f.StallSpeed = val[23]; f.RadioHeight = val[24]; f.InCloud = val[25] > 0.5; f.SpoilersArmed = val[26] > 0.5;
             return fresh;
         }
     }

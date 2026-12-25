@@ -14,7 +14,7 @@ namespace LandingCoach
         readonly string file;
         readonly Dictionary<string, int> counts = new Dictionary<string, int>();
         readonly Dictionary<string, string> first = new Dictionary<string, string>();
-        readonly List<double> noseSum = new List<double>(), noseN = new List<double>();
+        readonly double[] noseSum = new double[9], noseN = new double[9];        // one bucket per 5 degrees of flaps
         readonly double[] lit = new double[5];
         readonly Queue<double[]> climb = new Queue<double[]>();
         string cue = "", cueBefore = ""; double cueAt, beforeEnded = -99, total, steady, goAroundAt = -1;
@@ -24,8 +24,7 @@ namespace LandingCoach
 
         void Clear()
         {
-            counts.Clear(); first.Clear(); climb.Clear(); noseSum.Clear(); noseN.Clear();
-            for (int i = 0; i < 4; i++) { noseSum.Add(0); noseN.Add(0); }
+            counts.Clear(); first.Clear(); climb.Clear(); Array.Clear(noseSum, 0, 9); Array.Clear(noseN, 0, 9);
             Array.Clear(lit, 0, 5); cue = cueBefore = ""; beforeEnded = -99; total = steady = 0; goAroundAt = -1;
         }
 
@@ -44,7 +43,7 @@ namespace LandingCoach
                 || a.Contains("Start down") && b.StartsWith("Dropping") || a.StartsWith("Dropping") && b.Contains("Start down");
         }
 
-        public void Step(double t, double dt, Flight f, View v, double h, bool steadyNow)
+        public void Step(double t, double dt, Flight f, View v, double h, bool steadyNow, double safe)
         {
             total += dt;
             if (v.Cue != cue)
@@ -54,7 +53,7 @@ namespace LandingCoach
                 if (cue != "" && Opposite(cue, v.Cue)) Note("opposite advice", t, "\"" + cue + "\" then \"" + v.Cue + "\"");
                 cueBefore = cue; beforeEnded = t; cue = v.Cue; cueAt = t;
             }
-            if (v.Level == 2 && cue.StartsWith("Slow") && !f.Stall && f.Ias >= 63) Note("slow warning with safe speed", t, F(f.Ias) + " knots");
+            if (v.Level == 2 && cue.StartsWith("Slow") && !f.Stall && f.Ias >= safe) Note("slow warning with safe speed", t, F(f.Ias) + " knots");
             for (int i = 0; i < v.Tiles.Count && i < 5; i++) if (v.Tiles[i].Level > 0) lit[i] += dt;
             if (v.Kind == "goaround" && goAroundAt < 0) goAroundAt = h;
 
@@ -70,7 +69,7 @@ namespace LandingCoach
 
             // In a steady, on-target descent, the nose angle belongs to the airplane, not the pilot.
             steady = steadyNow ? steady + dt : 0;
-            if (steady > 2) { int k = Math.Max(0, Math.Min(3, (int)Math.Round(f.Flaps / 10))); noseSum[k] += f.PitchUp * dt; noseN[k] += dt; }
+            if (steady > 2) { int k = Math.Max(0, Math.Min(8, (int)Math.Round(f.Flaps / 5))); noseSum[k] += f.PitchUp * dt; noseN[k] += dt; }
         }
 
         public void Touchdown(double t, double h, double side, double rate, double headingOff)
@@ -91,16 +90,16 @@ namespace LandingCoach
                     double others = 0; for (int j = 0; j < 5; j++) if (j != i) others = Math.Max(others, lit[j]);
                     if (lit[i] > total * 0.7 && others < total * 0.2) Note("one slider lit almost all the time", 0, names[i] + ", " + F(lit[i] / total * 100) + "%");
                 }
-                for (int k = 0; k < 4; k++)
-                    if (noseN[k] > 10 && Math.Abs(noseSum[k] / noseN[k] - noseTarget(k * 10)) > 2)
-                        Note("nose target looks wrong", 0, "flaps " + k * 10 + ": target " + F(noseTarget(k * 10)) + ", airplane really sits at " + F(noseSum[k] / noseN[k]));
+                for (int k = 0; k < 9; k++)
+                    if (noseTarget != null && noseN[k] > 10 && Math.Abs(noseSum[k] / noseN[k] - noseTarget(k * 5)) > 2)
+                        Note("nose target looks wrong", 0, "flaps " + k * 5 + ": target " + F(noseTarget(k * 5)) + ", airplane really sits at " + F(noseSum[k] / noseN[k]));
                 if (file != null)
                 {
                     StringBuilder b = new StringBuilder();
                     b.AppendLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + runway + ", " + how + ", " + F(total) + "s  " + recording);
                     if (counts.Count == 0) b.AppendLine("  no quirks found");
                     foreach (KeyValuePair<string, int> c in counts) b.AppendLine("  " + c.Key + " x" + c.Value + "  first at " + first[c.Key]);
-                    for (int k = 0; k < 4; k++) if (noseN[k] > 3) b.AppendLine("  steady nose angle, flaps " + k * 10 + ": " + F(noseSum[k] / noseN[k]) + " over " + F(noseN[k]) + "s");
+                    for (int k = 0; k < 9; k++) if (noseN[k] > 3) b.AppendLine("  steady nose angle, flaps " + k * 5 + ": " + F(noseSum[k] / noseN[k]) + " over " + F(noseN[k]) + "s");
                     try { Directory.CreateDirectory(Path.GetDirectoryName(file)); File.AppendAllText(file, b.ToString()); } catch (Exception) { }
                 }
             }
