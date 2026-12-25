@@ -13,8 +13,10 @@ namespace LandingCoach
 {
     public class Updater
     {
-        public const int Version = 4;
+        public const int Version = 5;
         public string From = "https://raw.githubusercontent.com/definitelyarealuser/Landing-Coach/main/";
+        // Same files, different GitHub servers. Used when the first address is down.
+        public string Backup = "https://api.github.com/repos/definitelyarealuser/Landing-Coach/contents/";
         public string Compiler = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Microsoft.NET\Framework64\v4.0.30319\csc.exe");
         readonly string dir;
         public Updater(string folder) { dir = folder; }
@@ -24,10 +26,24 @@ namespace LandingCoach
         byte[] Get(string name)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;     // TLS 1.2
+            for (int tries = 1; ; tries++)
+            {
+                try { return Fetch(From, name); }
+                catch (WebException)
+                {
+                    try { return Fetch(Backup, name); }
+                    catch (WebException) { if (tries == 2) throw; System.Threading.Thread.Sleep(3000); }
+                }
+            }
+        }
+
+        static byte[] Fetch(string root, string name)
+        {
             using (WebClient w = new WebClient())
             {
                 w.Headers.Add("User-Agent", "LandingCoach"); w.Headers.Add("Cache-Control", "no-cache");
-                return w.DownloadData(From + name.Replace(" ", "%20"));
+                w.Headers.Add("Accept", "application/vnd.github.raw+json, */*");
+                return w.DownloadData(root + name.Replace(" ", "%20"));
             }
         }
 

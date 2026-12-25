@@ -67,7 +67,7 @@ namespace LandingCoach
         View view = new View();
         Demo demo; int demoPart;
         readonly Updater updater; Updater.Release found; ToolStripMenuItem updateItem;
-        volatile string news; volatile string ready; volatile bool busy; string shownNews = ""; double newsUntil, nextCheck = 3;
+        volatile string news; volatile string ready; volatile bool busy; volatile int misses; string shownNews = ""; double newsUntil, checkedAt, nextCheck = 3;
         double last, lastFresh, nextTry, demoPause;
         float scale = 1; bool tall; Point grab; int mode; float grabScale;
 
@@ -127,10 +127,10 @@ namespace LandingCoach
             {
                 try
                 {
-                    Updater.Release r = updater.Latest();
+                    Updater.Release r = updater.Latest(); misses = 0;
                     if (r.Number > Updater.Version) { found = r; news = ""; } else if (asked) news = "You have the newest version.";
                 }
-                catch (Exception e) { WriteLog("update check: " + e.Message); if (asked) news = "Couldn't check for updates."; }
+                catch (Exception e) { misses++; WriteLog("update check: " + e.Message); if (asked) news = "Couldn't check for updates."; }
                 busy = false;
             });
         }
@@ -164,7 +164,15 @@ namespace LandingCoach
         {
             if (ready != null) FinishUpdate();
             double now = watch.Elapsed.TotalSeconds, dt = Math.Min(0.5, now - last); last = now;
-            if (now > nextCheck) { nextCheck = now + 6 * 3600; Look(false); }
+            if (now > nextCheck && !busy)
+            {
+                // Every six hours, or sooner after a failed try: 1, 2, 4, 8 minutes and so on.
+                nextCheck = now + 60; checkedAt = now; Look(false);
+            }
+            else if (!busy && checkedAt > 0 && now > checkedAt + 1)
+            {
+                nextCheck = checkedAt + (misses == 0 ? 6 * 3600 : Math.Min(3600, 60 * Math.Pow(2, Math.Min(misses, 7) - 1))); checkedAt = 0;
+            }
             updateItem.Text = found != null ? "Update to version " + found.Number : "Check for updates (this is version " + Updater.Version + ")";
             if (news != null && news != shownNews) { shownNews = news; newsUntil = now + 6; }
             if (demo != null)
