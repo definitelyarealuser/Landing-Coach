@@ -67,7 +67,7 @@ namespace LandingCoach
         View view = new View();
         Demo demo; int demoPart;
         readonly Updater updater; Updater.Release found; ToolStripMenuItem updateItem;
-        volatile string news; volatile string ready; volatile bool busy; bool closing; volatile int misses; string shownNews = ""; double newsUntil, checkedAt, nextCheck = 3;
+        volatile string news; volatile int newsCount; volatile string ready; volatile bool busy; bool closing; volatile int misses; int shownCount; double newsUntil, checkedAt, nextCheck = 3;
         double last, lastFresh, nextTry, demoPause;
         float scale = 1; bool tall; Point grab; int mode; float grabScale;
 
@@ -119,18 +119,21 @@ namespace LandingCoach
         bool OnApproach { get { return demo == null && coach.Rw != null; } }
         bool Offer { get { return found != null && !busy && !OnApproach && !tall; } }
 
+        // A short notice. It shows in every state, on an approach too.
+        void Say(string s) { news = s; newsCount++; }
+
         void Look(bool asked)
         {
             if (busy) return; busy = true;
-            if (asked) news = "Checking for updates.";
+            if (asked) Say("Checking for updates.");
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 try
                 {
                     Updater.Release r = updater.Latest(); misses = 0;
-                    if (r.Number > Updater.Version) { found = r; news = ""; } else if (asked) news = "You have the newest version.";
+                    if (r.Number > Updater.Version) { found = r; if (asked) Say("Version " + r.Number + " is ready."); } else if (asked) Say("You're on the latest version: " + Updater.Version + ".");
                 }
-                catch (Exception e) { misses++; WriteLog("update check: " + e.Message); if (asked) news = "Couldn't check for updates."; }
+                catch (Exception e) { misses++; WriteLog("update check: " + e.Message); if (asked) Say("Couldn't check for updates."); }
                 busy = false;
             });
         }
@@ -138,13 +141,13 @@ namespace LandingCoach
         void UpdateClick()
         {
             if (busy) return;
-            if (OnApproach) { news = "Finish this landing first, then update."; return; }
+            if (OnApproach) { if (found == null) Look(true); else Say("Version " + found.Number + " is ready. Land first."); return; }
             if (found == null) { Look(true); return; }
-            Updater.Release r = found; busy = true; news = "Updating to version " + r.Number + ".";
+            Updater.Release r = found; busy = true; Say("Updating to version " + r.Number + ".");
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 try { ready = updater.Prepare(r); }
-                catch (Exception e) { WriteLog("update: " + e.Message); news = e.Message.StartsWith("The update is still") ? e.Message : "Update failed. Nothing was changed."; busy = false; }
+                catch (Exception e) { WriteLog("update: " + e.Message); Say(e.Message.StartsWith("The update is still") ? "Not ready yet. Try again in 5 minutes." : "Update failed. Nothing was changed."); busy = false; }
             });
         }
 
@@ -154,7 +157,7 @@ namespace LandingCoach
             if (OnApproach) return;                      // wait until you've landed
             ready = null;
             try { updater.Swap(found, side); }
-            catch (Exception e) { WriteLog("update: " + e.Message); news = "Update failed. Nothing was changed."; busy = false; return; }
+            catch (Exception e) { WriteLog("update: " + e.Message); Say("Update failed. Nothing was changed."); busy = false; return; }
             WriteLog("updated to version " + found.Number);
             ProcessStartInfo p = new ProcessStartInfo(Path.Combine(dir, "LandingCoach.exe")); p.WorkingDirectory = dir; p.UseShellExecute = false;
             closing = true; sim.Close(); Process.Start(p); Close();
@@ -175,7 +178,7 @@ namespace LandingCoach
                 nextCheck = checkedAt + (misses == 0 ? 6 * 3600 : Math.Min(3600, 60 * Math.Pow(2, Math.Min(misses, 7) - 1))); checkedAt = 0;
             }
             updateItem.Text = found != null ? "Update to version " + found.Number : "Check for updates (this is version " + Updater.Version + ")";
-            if (news != null && news != shownNews) { shownNews = news; newsUntil = now + 6; }
+            if (newsCount != shownCount) { shownCount = newsCount; newsUntil = now + 6; }
             if (demo != null)
             {
                 if (demoPause > 0) { demoPause -= dt; if (demoPause <= 0) NextDemo(); return; }
@@ -198,9 +201,10 @@ namespace LandingCoach
 
         public void Show(View v)
         {
-            if (v.Kind == "message" && v.Level == 0 && !OnApproach && news != null && news != "")
+            if (news != null && watch.Elapsed.TotalSeconds < newsUntil)
             {
-                if (busy || watch.Elapsed.TotalSeconds < newsUntil) { v.Left = "Landing coach"; v.Cue = news; } else { news = null; shownNews = ""; }
+                // Big when the box is idle. In the header when it's coaching, so it never covers the sliders.
+                if (v.Kind == "message" && v.Level == 0) { v.Left = "Landing coach"; v.Cue = news; } else { v.Left = news; v.Right = ""; }
             }
             view = v; bool want = v.Kind == "sliders" || v.Kind == "goaround";
             if (want != tall) { tall = want; Fit(); }
@@ -331,7 +335,7 @@ namespace LandingCoach
             float hgt = High; View v = view;
             g.Clear(v.Level == 2 ? Hex("E24B4A") : Hex("444444"));
             using (SolidBrush b = new SolidBrush(Hex("191919"))) g.FillRectangle(b, 4, 4, W - 8, hgt - 8);
-            Words(g, v.Left, 13, false, Hex("D1D1D1"), 14, 9, 200, 20, StringAlignment.Near, false);
+            Words(g, v.Left, 13, false, Hex("D1D1D1"), 14, 9, v.Right == "" && !Offer ? 282 : 200, 20, StringAlignment.Near, false);
             if (Offer) { Block(g, Hex("185FA5"), 226, 8, 70, 21, 6); Words(g, "Update", 13, true, Color.White, 226, 8, 70, 21, StringAlignment.Center, false); }
             else Words(g, v.Right, 13, false, Hex("D1D1D1"), 160, 9, 136, 20, StringAlignment.Far, false);
             float top = 32;
