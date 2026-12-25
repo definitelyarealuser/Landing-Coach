@@ -90,7 +90,10 @@ namespace LandingCoach
             for (int i = 0; i < 7; i++) if (!got[i]) return false;
             f.Lat = val[0]; f.Lon = val[1]; f.Alt = val[2]; f.Ias = val[3]; f.Gs = val[4]; f.Vs = val[5];
             f.PitchUp = -val[6];                        // the sim counts nose down as positive
-            f.Track = got[7] && val[4] > 20 ? val[7] : val[8];
+            // Some planes run their own navigation computer and may not fill in the GPS track. If it's far from where the nose points, use the nose.
+            double apart = Math.Abs(((val[7] - val[8] + 540) % 360 + 360) % 360 - 180);
+            f.Track = got[7] && val[4] > 20 && (!got[8] || apart < 30) ? val[7] : val[8];
+            f.GpsTrack = val[7];
             f.Flaps = val[9]; f.CgHeight = val[10]; f.EngineType = got[11] ? val[11] : -1; f.Gross = val[12];
             f.OnGround = val[13] > 0.5; f.Stall = val[14] > 0.5 && val[13] < 0.5; f.Title = title;
             f.Weight = val[15]; f.FlapNotch = val[16]; f.GearDown = val[17] > 0.5; f.GearKnown = got[17]; f.Autopilot = val[18] > 0.5; f.Autothrottle = val[19] > 0.5;

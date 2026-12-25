@@ -68,6 +68,7 @@ namespace LandingCoach
         Demo demo; int demoPart;
         readonly Updater updater; Updater.Release found; ToolStripMenuItem updateItem;
         volatile string news; volatile int newsCount; volatile string ready; volatile bool busy; bool closing; volatile int misses; int shownCount; double newsUntil, checkedAt, nextCheck = 3;
+        string noted = ""; double noteAt;
         double last, lastFresh, nextTry, demoPause;
         float scale = 1; bool tall; Point grab; int mode; float grabScale;
 
@@ -116,7 +117,8 @@ namespace LandingCoach
         void NextDemo() { coach = new Coach(runways, null); demo = new Demo(DemoRunway(runways), demoPart % 2 == 0); demoPart++; demoPause = 0; }
 
         // ---- Updates ----
-        bool OnApproach { get { return demo == null && coach.Rw != null; } }
+        // Really flying one: not paused, not on the setup screen, and the sim is still sending.
+        bool OnApproach { get { return demo == null && coach.Rw != null && !coach.Paused && sim.Connected && watch.Elapsed.TotalSeconds - lastFresh < 3; } }
         bool Offer { get { return found != null && !busy && !OnApproach && !tall; } }
 
         // A short notice. It shows in every state, on an approach too.
@@ -195,6 +197,9 @@ namespace LandingCoach
                 if (now >= nextTry) { nextTry = now + 3; sim.Connect(); lastFresh = now; }
                 if (!sim.Connected) { View w = new View(); w.Cue = sim.Problem != "" ? sim.Problem : "Waiting for the sim to start."; Show(w); return; }
             }
+            // On a new plane, when coaching starts or stops, and every two minutes in between.
+            string state = flight.Title + (coach.Rw == null) + coach.Paused;
+            if (flight.Title != "" && lastFresh > now - 1 && (state != noted && now > noteAt + 3 || now > noteAt + 120)) { noted = state; noteAt = now; WriteLog(coach.Why(flight)); }
             if (sim.Poll(flight)) { double step = Math.Min(0.5, now - lastFresh); lastFresh = now; Show(coach.Update(flight, step)); }
             else if (now - lastFresh > 3) { View w = new View(); w.Cue = "Sim is paused or loading."; Show(w); }
         }

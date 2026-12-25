@@ -11,7 +11,7 @@ USE IT WITH THE SIM
 2. Double-click "Start Landing Coach". Order doesn't matter.
 3. Load the Cessna 172 on a 4 or 5 mile final, or the 737 MAX on an 8 mile final.
    It knows which plane you're in.
-The box wakes up when you're lined up within about 8 miles.
+The box wakes up when you're lined up within about 8 miles (14 in the 737).
 
 THE BOX
 Drag it to move it. Drag the bottom-right corner to resize it.

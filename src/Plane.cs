@@ -9,7 +9,7 @@ namespace LandingCoach
         public string Name;
         public double DecideHeight, GoAroundHeight, LastChance, GoAroundFast, GoAroundSlow, GoAroundOff;
         public double PathTolerance, LineTolerance, SinkTolerance, NoseTolerance = 7;
-        public double NearMiles, FlareHeight, FarTolerance, SlowRoll, ClimbSpeed;
+        public double NearMiles, Range = 8, FlareHeight, FarTolerance, SlowRoll, ClimbSpeed;
         public bool Jet;
         public string Look;
 
@@ -28,7 +28,9 @@ namespace LandingCoach
         {
             string s = (f.Title ?? "").ToLowerInvariant();
             if (s.Contains("172") || s.Contains("skyhawk") || f.EngineType == 0 && f.Gross > 2200 && f.Gross < 2700) return Cessna;
-            if ((s.Contains("737") || s.Contains("max 8")) && f.EngineType == 1 && f.Gross > 150000 && f.Gross < 200000) return Max8;
+            // The name is enough when it says MAX 8. Weight and engine only settle a vaguer name.
+            if (s.Contains("737") && s.Contains("max") && !s.Contains("max 7") && !s.Contains("max 9") && !s.Contains("max 10") || s.Contains("737-8 ") || s.EndsWith("737-8")) return Max8;
+            if (s.Contains("737") && f.EngineType == 1 && f.Gross > 150000 && f.Gross < 200000) return Max8;
             return null;
         }
         static readonly Plane Cessna = new Cessna172(), Max8 = new Boeing737();
@@ -84,7 +86,7 @@ namespace LandingCoach
             LineTolerance = 55;             // about half a dot on the runway line needle
             SinkTolerance = 300;
             FlareHeight = 20;               // Boeing 737 training manual: main wheels about 20 feet up
-            NearMiles = 5; FarTolerance = 15; SlowRoll = 40; ClimbSpeed = 130;
+            NearMiles = 5; Range = 14; FarTolerance = 15; SlowRoll = 40; ClimbSpeed = 130;
         }
 
         // Landing speed grows with the square root of weight, because lift has to match it.

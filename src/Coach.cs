@@ -36,7 +36,7 @@ namespace LandingCoach
     public class Flight
     {
         public double Lat, Lon, Alt, Ias, Gs, Vs, PitchUp, Track, Flaps, CgHeight, EngineType, Gross;
-        public double Weight, SetSpeed, Throttle, N1, FlapNotch, StallSpeed, RadioHeight;
+        public double Weight, SetSpeed, Throttle, N1, FlapNotch, StallSpeed, RadioHeight, GpsTrack;
         public bool OnGround, Stall, Autopilot, Autothrottle, GearDown, GearKnown, InCloud, SpoilersArmed;
         public string Title = "";
     }
@@ -135,6 +135,7 @@ namespace LandingCoach
         int rows; double logAt;
 
         public Coach(Runways r, string dir) { runways = r; logDir = dir; trace = new Tracer(dir == null ? null : Path.Combine(dir, "quirks.txt")); }
+        public bool Paused { get { return frozen > 0.7; } }
         public Tracer Trace { get { return trace; } }
 
         static double Diff(double a, double b) { return ((a - b + 540) % 360 + 360) % 360 - 180; }
@@ -152,12 +153,12 @@ namespace LandingCoach
 
         static double Angle(double d, double side) { return Math.Atan2(Math.Abs(side) / 6076.12, Math.Max(d, 0.01)) * 180 / Math.PI; }
 
-        static double Score(Flight f, RunwayEnd e)
+        static double Score(Flight f, RunwayEnd e, double range)
         {
             double d, s; Place(f, e, out d, out s);
             double td = Math.Abs(Diff(f.Track, e.Heading)), an = Angle(d, s);
             double h = f.Alt - e.AimElev;
-            if (d < 0.3 || d > 8 || td > 35 || an > 12 || h < -50 || h > d * 510 + 800) return 1e9;
+            if (d < 0.3 || d > range || td > 35 || an > 12 || h < -50 || h > d * 510 + 800) return 1e9;
             return an + td * 0.5 + d * 0.3;
         }
 
@@ -180,6 +181,25 @@ namespace LandingCoach
             return shown[i];
         }
 
+        // For the log: why it isn't coaching right now.
+        public string Why(Flight f)
+        {
+            string id = f.Title + " | engine " + N(f.EngineType) + ", max weight " + N(f.Gross) + ", weight " + N(f.Weight) + ", flaps " + N(f.Flaps) + ", gear " + (f.GearDown ? "down" : "up")
+                + ", autopilot " + (f.Autopilot ? "on" : "off") + ", autothrottle " + (f.Autothrottle ? "on" : "off") + ", set speed " + N(f.SetSpeed) + ", stall speed " + N(f.StallSpeed) + " | ";
+            if (Plane.For(f) == null) return id + "plane not recognized";
+            if (f.OnGround) return id + "on the ground";
+            RunwayEnd near = null; double bd = 1e9, nd = 0, ns = 0;
+            foreach (RunwayEnd e in runways.Near(f.Lat, f.Lon))
+            {
+                double d, s; Place(f, e, out d, out s);
+                double far = Math.Sqrt(d * d + s * s / 6076.12 / 6076.12) + Math.Abs(Diff(f.Track, e.Heading)) / 10;
+                if (far < bd) { bd = far; near = e; nd = d; ns = s; }
+            }
+            if (near == null) return id + "no known runway nearby";
+            return id + Plane.For(f).Name + ", closest match " + near.Airport + " " + near.Name + ": " + nd.ToString("0.0", CultureInfo.InvariantCulture) + " miles out, " + N(ns) + " feet to the side, heading off by " + N(Diff(f.Track, near.Heading)) + " (gps track " + N(f.GpsTrack) + ", using " + N(f.Track) + ")"
+                + ", height " + N(f.Alt - near.AimElev) + " (path " + N(nd * 318.4) + "), climb " + N(f.Vs) + (Rw != null ? ", coaching" : ", not coaching");
+        }
+
         View Plain(string cue) { View v = new View(); v.Cue = cue; return v; }
 
         void Find(Flight f)
@@ -187,11 +207,11 @@ namespace LandingCoach
             RunwayEnd best = null; double bs = 1e9;
             foreach (RunwayEnd e in runways.Near(f.Lat, f.Lon))
             {
-                double s = Score(f, e);
+                double s = Score(f, e, plane.Range);
                 if (s < bs) { bs = s; best = e; }
             }
             if (best == null || best == Rw) return;
-            if (Rw != null && Score(f, Rw) - bs < 3) return;
+            if (Rw != null && Score(f, Rw, plane.Range) - bs < 3) return;
             Reset(); Rw = best;
         }
 
