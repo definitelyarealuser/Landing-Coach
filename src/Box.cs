@@ -350,7 +350,8 @@ namespace LandingCoach
                 Words(g, v.Cue, 16, true, Ink[v.Level], 23, top + 2, 266, 58, StringAlignment.Near, true);
                 top += CueH;
             }
-            if (v.Kind == "goaround") { Block(g, Fill[2], 12, top, 286, hgt - top - 12, 8); Arrow(g, Color.White, 155, top + (hgt - top - 12) / 2, 95); }
+            if (v.Kind == "goaround") { Block(g, Fill[2], 12, top, 286, hgt - top - 12, 8); Arrow(g, Color.White, 155, top + (hgt - top - 72) / 2 + 4, 95);
+                Framed(g, Color.White, Fill[2], 24, hgt - 72, 262, 48, 8); Words(g, "Ignore", 18, true, Color.White, 24, hgt - 72, 262, 48, StringAlignment.Center, false); }
             else if (!words && v.Kind != "sliders" && v.Kind != "message")
             {
                 Block(g, Fill[0], 12, 32, 286, 62, 8);
@@ -366,6 +367,7 @@ namespace LandingCoach
         protected override void OnMouseDown(MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left) return;
+            if (view.Kind == "goaround" && e.X > 24 * scale && e.X < 286 * scale && e.Y > (High - 72) * scale && e.Y < (High - 24) * scale) { coach.IgnoreGoAround(); return; }
             if (Offer && e.X > 222 * scale && e.Y < 32 * scale) { UpdateClick(); return; }
             int c = (int)(24 * scale); mode = e.X > ClientSize.Width - c && e.Y > ClientSize.Height - c ? 2 : 1;
             grab = mode == 2 ? MousePosition : e.Location; grabScale = scale;

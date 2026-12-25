@@ -124,7 +124,7 @@ namespace LandingCoach
         readonly Runways runways;
         readonly string logDir;
         readonly Tracer trace;
-        double pLat = 999, pLon, pAlt, frozen, airborne; bool slept, fixing, helping; string setup; double plusSpeed, flapsFast; string heldCue = ""; int heldLevel; double heldAt;
+        double pLat = 999, pLon, pAlt, frozen, airborne; bool slept, fixing, helping, ignoring; string setup; double plusSpeed, flapsFast; string heldCue = ""; int heldLevel; double heldAt;
         public RunwayEnd Rw;
         double t, trend, lastWorst, searchAt, vs, badFor, climbFor, message, speedTarget;
         bool primed, established, goAround, climbing, wasAir, landed;
@@ -165,7 +165,7 @@ namespace LandingCoach
         void Reset()
         {
             SaveLog(landed ? "landed" : "left the approach");
-            heldCue = ""; heldLevel = 0; fixing = false;
+            heldCue = ""; heldLevel = 0; fixing = ignoring = false;
             Rw = null; established = goAround = climbing = landed = false; badFor = climbFor = 0; speedTarget = 0;
             for (int i = 0; i < 5; i++) { on[i] = off[i] = 0; shown[i] = 0; }
         }
@@ -180,6 +180,13 @@ namespace LandingCoach
             else if (raw == 0 && off[i] >= 0.3) shown[i] = 0;
             return shown[i];
         }
+
+        // The pilot decided to continue. Quiet the go-around call for this approach only. The sliders keep coaching.
+        public void IgnoreGoAround()
+        {
+            ignoring = true; goAround = false; badFor = 0; heldCue = ""; heldLevel = 0;
+        }
+        public bool Ignoring { get { return ignoring; } }
 
         // For the log: why it isn't coaching right now.
         public string Why(Flight f)
@@ -342,7 +349,7 @@ namespace LandingCoach
             bool improving = trend < -0.04 && h > (plane.Jet ? gate : plane.LastChance);
             if (h >= gate || h < 50 || worst < 1) badFor = 0;
             else badFor = improving ? Math.Max(0, badFor - dt) : badFor + dt * (worst > 1.5 ? 3 : 1);    // really bad gets called sooner
-            if (badFor >= Rules.GoAroundDelay) goAround = true;
+            if (badFor >= Rules.GoAroundDelay && !ignoring) goAround = true;
             // Climbing away counts as going around. Climbing back up to the path doesn't.
             climbFor = (vs > 400 && h < 1000 && d < 2 && (goAround || hErr > hTol)) ? climbFor + dt : 0;
             if (climbFor > 3) { goAround = true; climbing = true; }
@@ -373,7 +380,7 @@ namespace LandingCoach
             }
             bool settled = v.Level == 0 && !joining && Math.Abs(sErr) < 6 && Math.Abs(sink - onPath) < 150 && Math.Abs(hErr) < hTol;
             trace.Step(t, dt, f, v, h, settled, plane.Floor(f) + 3);
-            AddLog(f, d, side, h, hT, sT, need, v.Cue, false);
+            AddLog(f, d, side, h, hT, sT, need, (ignoring ? "(go-around ignored) " : "") + v.Cue, false);
             return v;
         }
 
