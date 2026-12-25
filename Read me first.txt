@@ -1,4 +1,4 @@
-LANDING COACH (Cessna 172 and 737 MAX)
+LANDING COACH (for the stock airplanes in MSFS 2024)
 
 Unzip the whole folder first. Don't run it from inside the zip.
 
@@ -10,9 +10,20 @@ USE IT WITH THE SIM
 1. Any display mode works with DirectX 12, full screen included. If the box
    disappears in full screen, switch MSFS to DirectX 12 or borderless.
 2. Double-click "Start Landing Coach". Order doesn't matter.
-3. Load the Cessna 172 on a 4 or 5 mile final, or the 737 MAX on an 8 mile final.
+3. Load a small plane on a 4 or 5 mile final, or a jet on an 8 to 10 mile final.
    It knows which plane you're in.
-The box wakes up when you're lined up within about 8 miles (14 in the 737).
+The box wakes up when you're lined up within about 8 miles in light planes, 10 in
+turboprops, 12 in small jets and 14 in airliners.
+
+WHICH PLANES
+Every stock airplane with wheels. Helicopters, balloons, airships, gliders and
+flying boats without wheels aren't coached. Amphibians are, on runways only.
+The Cessna 172 and 737 MAX have full profiles, including nose targets. The rest
+have speed, height, vertical speed and runway line targets. They show your nose
+angle with no target, because no published figure was found to judge it by.
+A speed with ~ in front is an estimate: a pilot report, or the FAA's rule of 1.3
+times stall speed, worked out from the sim's own stall speed.
+planes.txt lists every number and where it came from.
 
 THE BOX
 Drag it to move it. Drag the bottom-right corner to resize it.
@@ -51,7 +62,7 @@ Look at log.txt and build.txt in this folder.
 
 GOOD TO KNOW
 - It only reads from the sim. It can't move your controls.
-- The nose targets are estimates until they're tuned from real landings.
+- The Cessna and 737 nose targets are estimates until they're tuned from real landings.
 - Each approach is saved in the landings folder as a spreadsheet file.
 - Some small airports, mostly outside the US, are missing from the runway list.
 - For the sim only. Not for real flying.
@@ -60,6 +71,9 @@ WHERE THINGS COME FROM
 Cessna: Cessna 172S handbook, then FAA Airplane Flying Handbook, chapters 8 and 9.
 737: Boeing data, FAA Airplane Flying Handbook, chapter 16, and the FAA aircraft
 database. The 737 is new and still being tuned.
-You can change the limits in src\Coach.cs and src\Plane.cs.
+Other planes: planes.txt names the source for each one. Go-around limits come from
+the FAA Airplane Flying Handbook. Most plane names were matched without seeing the
+plane in the sim, so check log.txt if one isn't recognized.
+You can change the limits in src\Coach.cs, src\Plane.cs and src\Fleet.cs.
 Runways: OurAirports (public domain).
 SimConnect.dll: Microsoft's sim connector, from the Python SimConnect package.

@@ -102,6 +102,7 @@ namespace LandingCoach
             dir = folder;
             FormBorderStyle = FormBorderStyle.None; TopMost = true; ShowInTaskbar = true; DoubleBuffered = true;
             StartPosition = FormStartPosition.Manual; Text = "Landing Coach"; BackColor = Hex("191919");
+            Fleet.Load(Path.Combine(dir, "planes.txt"));
             runways = Runways.Load(Path.Combine(dir, "runways.txt"));
             coach = NewCoach();
             sim.Log = WriteLog;
@@ -338,10 +339,10 @@ namespace LandingCoach
                 Block(g, Fill[L], x, top, w, 256, 8);
                 Words(g, t.Label, 12, false, Ink[L], x, top + 5, w, 17, StringAlignment.Center, false);
                 Block(g, Track[L], cx - 7, mid - 82, 14, 164, 7);
-                Framed(g, SlotEdge[L], Slot[L], cx - 25, mid - 18, 50, 36, 6);
+                if (t.Target != "") Framed(g, SlotEdge[L], Slot[L], cx - 25, mid - 18, 50, 36, 6);
                 Block(g, Color.White, cx - 19, mid - s * 18 - 6, 38, 12, 6);
                 Words(g, t.Value, 18, false, Ink[L], x, top + 197, w, 24, StringAlignment.Center, false);
-                Chip(g, t, x + 6, top + 224, w - 12);
+                if (t.Target != "") Chip(g, t, x + 6, top + 224, w - 12);
                 return;
             }
             float y = top + 262, my = y + 58;

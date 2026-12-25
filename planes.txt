@@ -1,0 +1,103 @@
+# Landing speeds for every stock MSFS 2024 airplane. Cessna 172 and 737 MAX 8 have their own full profiles in src/Plane.cs.
+# name | words that identify it (spaces and dashes ignored) | kind | speed in knots | at this weight in pounds, 0 = same at any weight | fastest with full flaps, 0 = not known | trust | source
+# kind: L light, T turboprop, J jet, A airliner or heavy transport, W flying boat with no wheels
+# trust: M maker's or military manual, F FAA or other authority, P pilot report or flight test, S no published figure found: FAA rule of 1.3 x stall speed, using the sim's stall speed
+Aero L-39|l39|J|124|0|167|M|L-39 flight manual minimum on final, quoted by the UK accident investigation branch
+Airbus A310|a310|A|139|273371|0|F|FAA Aircraft Characteristics Database, Oct 2024
+Airbus A321LR|a321,a21n|A|136|174606|0|F|FAA database
+Airbus A320neo|a320,a20n|A|137|148591|0|F|FAA database
+Airbus Beluga XL|beluga,a330743,a337|A|137|412260|0|F|FAA database
+Airbus A330-300|a330300,a333,a330p2f|A|137|412264|0|F|FAA database
+Airbus A330-200|a330,a332|A|136|401241|0|F|FAA database
+Airbus A400M|a400|A|130|271166|0|F|FAA database
+Boeing 747-8|7478,b748|A|159|688000|0|F|FAA database
+Boeing 747 Dreamlifter|dreamlifter,blcf,747400lcf,lcf|A|155|651999|0|F|FAA database
+Boeing 747-400 Supertanker|supertanker,747400,b744|A|157|629999|0|F|FAA database
+Boeing 787-10|78710,b78x,787|A|149|445000|0|F|FAA database
+Boeing 707-320C|707|A|128|214999|0|F|FAA database
+Boeing C-17|c17,globemaster|A|115|446921|0|F|FAA database
+Boeing F/A-18E|fa18,f18,superhornet|J|134|0|0|F|FAA database, no weight given
+Fairchild A-10|a10,thunderboltii,warthog|J|140|0|0|F|FAA database, no weight given
+Cessna Citation CJ4|cj4,c25c|J|111|15659|0|F|FAA database
+Cessna Citation Longitude|longitude,c700|J|121|33499|0|F|FAA database
+Cirrus Vision SF50|sf50,visionjet,visionsf|J|87|5549|0|F|FAA database
+Pilatus PC-24|pc24|J|107|16901|0|F|FAA database
+ATR 72-600|atr72,at76|T|113|49273|0|F|FAA database
+ATR 42-600|atr42,at46|T|104|40345|0|F|FAA database
+Saab 340B|saab340,s340,sf34|T|124|27201|0|F|FAA database
+Beechcraft King Air 350i|kingair350,b350,350i|T|107|15000|0|F|FAA database
+Beechcraft King Air C90|c90,be9l|T|100|9599|0|F|FAA database
+Daher TBM 930|tbm|T|85|7024|0|F|FAA database
+Pilatus PC-12|pc12|T|85|9921|0|F|FAA database
+Pilatus PC-6|pc6|T|68|0|95|M|Pilatus PC-6 pilot's information manual
+Cessna 208 Caravan|c208,208b,caravan|T|79|7800|0|F|FAA database
+Cessna 408 SkyCourier|c408,skycourier,408|T|96|18600|0|M|Cessna's published stall speed of 74 knots x 1.3
+DHC-6 Twin Otter|dhc6,twinotter|T|74|12300|0|F|FAA database
+Canadair CL-415|cl415,cl2t|T|90|37000|0|F|FAA Flight Standardization Board report, from the CL-415 flight manual
+Air Tractor AT-802|at802,at8t|T|103|15999|0|F|FAA database
+Mitsubishi MU-2|mu2|T|105|11025|0|F|FAA database
+Short SC.7 Skyvan|skyvan,sc7|T|91|12500|0|F|FAA database
+Diamond DA62|da62|L|89|5071|0|M|DA62 flight manual, landing flaps
+Diamond DA40|da40|L|77|2822|98|M|DA40 NG flight manual, landing flaps, by weight
+Diamond DV20|dv20|L|59|0|0|F|FAA database
+Beechcraft Baron G58|baron,g58,be58|L|95|0|0|F|FAA database
+Beechcraft Bonanza V35|v35,be35,bonanzav35|L|72|0|0|F|FAA database
+Beechcraft Bonanza G36|g36,be36,bonanza|L|77|0|0|F|FAA database
+Beechcraft Model 18|model18,twinbeech,beech18,be18|L|87|0|0|F|FAA database
+Beechcraft Staggerwing|staggerwing,model17,d17,be17|L|0|0|0|S|
+Cessna 152|c152,152|L|56|0|0|F|FAA database
+Cessna 188 AGTruck|agtruck,c188,188|L|66|0|0|F|FAA database
+Cessna 195|c195,195,businessliner|L|0|0|0|S|the FAA database says 52, which looks like a stall speed, so it is not used
+Cessna 207|c207,207,stationair|L|71|0|0|F|FAA database
+Cessna 400 Corvalis|corvalis,cessna400,col4,c400|L|78|0|0|F|FAA database
+Cessna 404 Titan|titan,c404,404|L|96|8100|0|F|FAA database
+Cirrus SR22|sr22|L|78|0|0|F|FAA database
+Flight Design CTSL|ctsl,fdct|L|51|0|0|F|FAA database
+ICON A5|icona5,icon|L|51|0|75|M|ICON's handbook stall speed of 39 knots x 1.3
+Robin DR400|dr400|L|60|0|81|M|Robin DR400/120 flight manual, landing flaps
+Robin CAP 10|cap10|L|0|0|0|S|
+DHC-2 Beaver|dhc2,beaver|L|51|0|0|F|FAA database
+DHC-4 Caribou|dhc4,caribou|L|77|0|0|P|Jane's stall speed of 59 knots x 1.3
+Grumman Goose|goose,g21|L|78|0|0|P|flight simulator reference notes
+Grumman Albatross|albatross,hu16,g111|L|88|0|130|P|the add-on maker's pilot's guide for MSFS
+Curtiss C-46|c46,commando|L|95|0|117|M|C-46 flight manual, medium load
+Douglas DC-3 and C-47|dc3,c47,skytrain|L|83|0|0|M|C-47 flight manual, top of 85 to 95 mph
+Junkers Ju 52|ju52|L|68|0|0|M|Junkers handbook: landing speed plus at least 20 km/h
+Antonov An-2|an2|L|70|0|0|P|pilot report, flaps 30
+North American P-51|p51,mustang|L|113|0|0|F|FAA database
+North American T-6|t6,texan|L|0|0|0|S|the FAA database says 56, which looks like a stall speed, so it is not used
+Extra 330LT|330lt,extra330,e330|L|85|0|0|M|Extra handbook final approach range, 80 to 85
+Pitts Special S-1S|s1s,pittss1,pittsspecials1|L|87|0|0|P|owner report
+Pitts Special S-2S|s2s,pittss2,pittsspecials2,pitts|L|78|0|0|P|owner report, S-2A
+CubCrafters NXCub|nxcub|L|52|0|0|P|magazine flight test
+CubCrafters XCub|xcub|L|48|0|70|P|magazine flight test
+Antonov An-225|an225,mriya|A|0|0|0|S|
+Dornier Do 31|do31|J|0|0|0|S|
+Dornier Seastar|seastar|T|0|0|0|S|
+Draco X|draco|T|0|0|0|S|
+Heart ES-30|es30|T|0|0|0|S|
+Edgley Optica|optica|L|0|0|0|S|
+Zivko Edge 540|edge540|L|0|0|0|S|
+MXS-R|mxs|L|0|0|0|S|
+JMB VL-3|vl3|L|0|0|0|S|
+Curtiss Jenny|jn4,jenny|L|0|0|0|S|
+CGS Hawk Arrow II|hawkarrow,cgshawk|L|0|0|0|S|
+Zlin Savage Norden|norden|L|0|0|0|S|
+Zlin Shock Ultra|shockultra|L|0|0|0|S|
+Zlin Savage Cub|savage|L|0|0|0|S|
+Pipistrel Virus SW121|sw121,virus|L|0|0|0|S|
+Spirit of St. Louis|spiritofst,nyp|L|0|0|0|S|
+Wright Flyer|wrightflyer|L|0|0|0|S|
+Hughes H-4 Hercules|h4hercules,sprucegoose,hughesh4|W|0|0|0|S|
+Aero Ae-45 and Ae-145|ae45,ae145|L|0|0|0|S|
+Boeing 307 Stratoliner|307,stratoliner|L|0|0|0|S|
+Dornier Do J Wal|dojwal,doj,wal|W|0|0|0|S|
+Dornier Do X|dox|W|0|0|0|S|
+Focke-Wulf Fw 200|fw200,condor|L|0|0|0|S|
+Fokker F.VII|fvii,f7|L|0|0|0|S|
+Ford Trimotor|trimotor,4at|L|0|0|0|S|
+Gee Bee R-2 and Z|geebee|L|0|0|0|S|
+Junkers F 13|junkersf13,f13|L|0|0|0|S|
+Latecoere 631|631|W|0|0|0|S|
+Saab B 17|saab17,saabb17,b17a|L|0|0|0|S|
+Savoia-Marchetti S.55|s55,savoia|W|0|0|0|S|

@@ -11,7 +11,8 @@ namespace LandingCoach
         public double PathTolerance, LineTolerance, SinkTolerance, NoseTolerance = 7;
         public double NearMiles, Range = 8, FlareHeight, FarTolerance, SlowRoll, ClimbSpeed;
         public bool Jet;
-        public string Look;
+        public string Look, Touch, Flare, GoText, ClimbText;
+        public bool NoseKnown = true, Smooth;
 
         // Final landing speed target, and the lowest speed before it turns red.
         public abstract double Final(Flight f);
@@ -19,7 +20,10 @@ namespace LandingCoach
         // Speed target for where you are on the approach (before rounding).
         public abstract double Target(Flight f, double miles, double height);
         public abstract double Over(double miles);                      // knots over target that are still fine
-        public abstract double FlapLimit(double flaps);                 // fastest allowed with these flaps
+        public virtual double Under(Flight f) { return Rules.SpeedUnder; }  // knots under target that are still fine
+        public virtual bool Estimated(Flight f) { return false; }
+        public virtual string From(Flight f) { return "full profile"; }
+        public abstract double FlapLimit(Flight f);                 // fastest allowed with these flaps
         public abstract double Nose(Flight f, double speedOver);
         public abstract string NotReady(Flight f, double height);      // null when set up for landing
         public abstract double NoseSteady(double flaps);
@@ -27,11 +31,11 @@ namespace LandingCoach
         public static Plane For(Flight f)
         {
             string s = (f.Title ?? "").ToLowerInvariant();
-            if (s.Contains("172") || s.Contains("skyhawk") || f.EngineType == 0 && f.Gross > 2200 && f.Gross < 2700) return Cessna;
+            if (s.Contains("172") || s.Contains("skyhawk")) return Cessna;
             // The name is enough when it says MAX 8. Weight and engine only settle a vaguer name.
             if (s.Contains("737") && s.Contains("max") && !s.Contains("max 7") && !s.Contains("max 9") && !s.Contains("max 10") || s.Contains("737-8 ") || s.EndsWith("737-8")) return Max8;
             if (s.Contains("737") && f.EngineType == 1 && f.Gross > 150000 && f.Gross < 200000) return Max8;
-            return null;
+            return Fleet.For(f);
         }
         static readonly Plane Cessna = new Cessna172(), Max8 = new Boeing737();
     }
@@ -41,6 +45,8 @@ namespace LandingCoach
         public Cessna172()
         {
             Name = "Cessna 172";
+            Touch = "Hold the nose up, stay centered, brake gently."; Flare = "Power to idle. Raise the nose slowly and hold it off.";
+            GoText = "Go around. Full power, then climb."; ClimbText = "Good climb. Raise the flaps one step at a time.";
             Look = "Eyes outside. Look ahead down the runway, not at the nose.";      // AFH ch. 9: 10 to 15 degrees down, not too close, not too far
             DecideHeight = Rules.DecideHeight; GoAroundHeight = Rules.GoAroundHeight; LastChance = Rules.LastChance;
             GoAroundFast = Rules.GoAroundFast; GoAroundSlow = Rules.GoAroundSlow; GoAroundOff = Rules.GoAroundOff;
@@ -59,7 +65,7 @@ namespace LandingCoach
         // Handbook final approach is 60 to 70 knots with flaps, 65 to 75 without: 5 either side by the last mile and a half.
         public override double Over(double miles) { return Math.Max(5, Math.Min(10, 5 + (miles - 1.5) / 1.5 * 5)); }
         // Handbook limits: 110 knots to flaps 10, 85 beyond that.
-        public override double FlapLimit(double flaps) { return flaps > 10.5 ? 85 : flaps > 0.5 ? 110 : 163; }
+        public override double FlapLimit(Flight f) { double flaps = f.Flaps; return flaps > 10.5 ? 85 : flaps > 0.5 ? 110 : 163; }
         public override double Nose(Flight f, double speedOver) { return NoseSteady(f.Flaps); }
         // Measured in steady descents in the MSFS 2024 172: +1.4 with flaps 10, -0.3 with flaps 20. The ends are estimates.
         public override double NoseSteady(double flaps) { return Math.Max(-1.5, 3 - flaps * 0.15); }
@@ -75,7 +81,9 @@ namespace LandingCoach
 
         public Boeing737()
         {
-            Name = "737 MAX"; Jet = true;
+            Name = "737 MAX"; Jet = Smooth = true;
+            Touch = "Lower the nose gently, reverse power, then brake."; Flare = "Raise the nose 2 or 3 degrees. Power to idle.";
+            GoText = "Go around. Go-around power, nose up 15 degrees."; ClimbText = "Good climb. Flaps 15, then gear up.";
             Look = "Eyes outside. Look at the far end of the runway.";      // Boeing 737 training manual
             DecideHeight = 500;             // FAA AFH ch. 16: judged at 500 feet, go around if not steady
             GoAroundHeight = 500; LastChance = 500;
@@ -96,7 +104,7 @@ namespace LandingCoach
             return Ref40AtMax * Math.Sqrt(w / MaxLanding) + (full ? 0 : Ref30Extra);
         }
         public override double Over(double miles) { return 10; }
-        public override double FlapLimit(double flaps) { return flaps > 35 ? 162 : flaps > 27 ? 175 : 250; }
+        public override double FlapLimit(Flight f) { double flaps = f.Flaps; return flaps > 35 ? 162 : flaps > 27 ? 175 : 250; }
         static bool Full(Flight f) { return f.Flaps > 35; }
 
         public override double Final(Flight f) { return Ref(f.Weight, Full(f)) + Additive; }
