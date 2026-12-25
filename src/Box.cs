@@ -1,0 +1,399 @@
+// The box on screen, the demo flight and the program start.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace LandingCoach
+{
+    // A made-up approach to Fullerton (KFUL) runway 24, flown with mistakes on purpose.
+    public class Demo
+    {
+        readonly RunwayEnd rw; readonly bool ends;
+        double d = 4.2; public double Clock; double lastH = -1;
+        public Demo(RunwayEnd r, bool goodEnding) { rw = r; ends = goodEnding; }
+
+        static double Mix(double x, double[] xs, double[] ys)
+        {
+            if (x >= xs[0]) return ys[0];
+            for (int i = 1; i < xs.Length; i++) if (x >= xs[i]) { double k = (xs[i - 1] - x) / (xs[i - 1] - xs[i]); return ys[i - 1] + (ys[i] - ys[i - 1]) * k; }
+            return ys[ys.Length - 1];
+        }
+
+        public Flight Step(double dt)
+        {
+            Clock += dt;
+            double[] m = { 4.2, 3.7, 3.4, 3.0, 2.7, 2.2, 1.7, 1.2, 0.8, 0.2 };
+            double hOff = Mix(d, m, new double[] { 20, 20, 20, 0, -60, -190, 0, 0, ends ? 0 : 30, ends ? 0 : 50 });
+            double sOff = Mix(d, m, new double[] { 0, 2, 22, 22, 0, 0, 1, 0, ends ? 1 : 17, ends ? 0 : 18 });
+            double side = Mix(d, m, new double[] { 0, 0, 0, -20, -60, -210, -170, 0, 0, 0 });
+            double ias = Math.Max(65, Math.Min(90, 65 + (d - 1.5) * 10)) + sOff;
+            if (d < 0.05) ias = Math.Max(48, 65 + (d - 0.05) * 170);
+            double h = d * 318.4 + hOff;
+            if (d < 0.08) h = Math.Max(0, 25.5 * Math.Pow(Math.Max(0, (d + 0.08) / 0.16), 1.6));
+            bool ground = h <= 0;
+            if (ground) ias = Math.Max(0, 48 - (-0.08 - d) * 260);
+            d -= Math.Max(2, ias) / 3600 * dt;
+            Flight f = new Flight();
+            f.Title = "Demo Cessna 172"; f.CgHeight = 4;
+            double hd = rw.Heading * Math.PI / 180, along = rw.Aim / 6076.12 - d, sd = side / 6076.12;
+            f.Lat = rw.Lat + (along * Math.Cos(hd) - sd * Math.Sin(hd)) / 60;
+            f.Lon = rw.Lon + (along * Math.Sin(hd) + sd * Math.Cos(hd)) / 60 / Math.Cos(rw.Lat * Math.PI / 180);
+            f.Alt = rw.AimElev + h + 4; f.Ias = ias; f.Gs = ias;
+            f.Vs = lastH < 0 ? -ias * 5.3 : Math.Max(-1500, (h - lastH) / dt * 60); lastH = h;
+            f.Track = rw.Heading; f.Flaps = d < 2.9 ? 30 : 10; f.OnGround = ground;
+            f.PitchUp = (f.Flaps > 20 ? -3 : 0) - sOff * 0.2 + (d < 0.08 ? 8 : 0);
+            return f;
+        }
+        public bool Done { get { return ends ? Clock > 330 : d < 0.38; } }
+    }
+
+    public class Box : Form
+    {
+        const float W = 310, TallH = 392, ShortH = 108, CueH = 68;
+        bool words;                                 // right-click option: show the instruction line
+        readonly double[] pos = new double[5];
+        readonly SimLink sim = new SimLink();
+        Coach coach; readonly Runways runways; readonly string dir;
+        readonly Flight flight = new Flight();
+        readonly Timer timer = new Timer();
+        readonly Stopwatch watch = Stopwatch.StartNew();
+        View view = new View();
+        Demo demo; int demoPart;
+        readonly Updater updater; Updater.Release found; ToolStripMenuItem updateItem;
+        volatile string news; volatile string ready; volatile bool busy; string shownNews = ""; double newsUntil, nextCheck = 3;
+        double last, lastFresh, nextTry, demoPause;
+        float scale = 1; bool tall; Point grab; int mode; float grabScale;
+
+        [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+
+        public Box(string folder, bool startDemo)
+        {
+            dir = folder;
+            FormBorderStyle = FormBorderStyle.None; TopMost = true; ShowInTaskbar = true; DoubleBuffered = true;
+            StartPosition = FormStartPosition.Manual; Text = "Landing Coach"; BackColor = Hex("191919");
+            runways = Runways.Load(Path.Combine(dir, "runways.txt"));
+            coach = NewCoach();
+            sim.Log = WriteLog;
+            using (Graphics g = CreateGraphics()) scale = g.DpiX / 96f;
+            Rectangle a = Screen.PrimaryScreen.WorkingArea; Location = new Point(a.Right - (int)(W * scale) - 30, a.Top + 60);
+            LoadSettings(); Fit();
+            ContextMenuStrip menu = new ContextMenuStrip();
+            menu.Items.Add("Play the demo", null, delegate { StartDemo(); });
+            menu.Items.Add("Stop the demo", null, delegate { demo = null; coach = NewCoach(); });
+            menu.Items.Add("Open my landings folder", null, delegate { string p = Path.Combine(dir, "landings"); Directory.CreateDirectory(p); Process.Start(p); });
+            ToolStripMenuItem wi = new ToolStripMenuItem("Show instructions"); wi.Checked = words;
+            wi.Click += delegate { words = !words; wi.Checked = words; Fit(); Invalidate(); SaveSettings(); };
+            menu.Items.Add(wi);
+            updater = new Updater(dir);
+            updateItem = new ToolStripMenuItem("Check for updates (this is version " + Updater.Version + ")"); updateItem.Click += delegate { UpdateClick(); };
+            menu.Items.Add(updateItem);
+            menu.Items.Add("Close Landing Coach", null, delegate { Close(); });
+            ContextMenuStrip = menu;
+            if (startDemo) StartDemo();
+            timer.Interval = 50; timer.Tick += delegate { Tick(); Glide(); }; timer.Start();
+        }
+
+        // Clicking the box never takes the keyboard away from the sim.
+        protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= 0x08000000; return p; } }
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        Coach NewCoach() { return new Coach(runways, Path.Combine(dir, "landings")); }
+
+        public static RunwayEnd DemoRunway(Runways r)
+        {
+            foreach (RunwayEnd e in r.Near(33.872, -117.98)) if (e.Airport == "KFUL" && e.Name == "24") return e;
+            throw new InvalidDataException("runways.txt is damaged");
+        }
+
+        void StartDemo() { demoPart = 0; NextDemo(); }
+        void NextDemo() { coach = new Coach(runways, null); demo = new Demo(DemoRunway(runways), demoPart % 2 == 0); demoPart++; demoPause = 0; }
+
+        // ---- Updates ----
+        bool OnApproach { get { return demo == null && coach.Rw != null; } }
+        bool Offer { get { return found != null && !busy && !OnApproach && !tall; } }
+
+        void Look(bool asked)
+        {
+            if (busy) return; busy = true;
+            if (asked) news = "Checking for updates.";
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    Updater.Release r = updater.Latest();
+                    if (r.Number > Updater.Version) { found = r; news = ""; } else if (asked) news = "You have the newest version.";
+                }
+                catch (Exception e) { WriteLog("update check: " + e.Message); if (asked) news = "Couldn't check for updates."; }
+                busy = false;
+            });
+        }
+
+        void UpdateClick()
+        {
+            if (busy) return;
+            if (OnApproach) { news = "Finish this landing first, then update."; return; }
+            if (found == null) { Look(true); return; }
+            Updater.Release r = found; busy = true; news = "Updating to version " + r.Number + ".";
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                try { ready = updater.Prepare(r); }
+                catch (Exception e) { WriteLog("update: " + e.Message); news = e.Message.StartsWith("The update is still") ? e.Message : "Update failed. Nothing was changed."; busy = false; }
+            });
+        }
+
+        void FinishUpdate()
+        {
+            string side = ready;
+            if (OnApproach) return;                      // wait until you've landed
+            ready = null;
+            try { updater.Swap(found, side); }
+            catch (Exception e) { WriteLog("update: " + e.Message); news = "Update failed. Nothing was changed."; busy = false; return; }
+            WriteLog("updated to version " + found.Number);
+            ProcessStartInfo p = new ProcessStartInfo(Path.Combine(dir, "LandingCoach.exe")); p.WorkingDirectory = dir; p.UseShellExecute = false;
+            Process.Start(p); Close();
+        }
+
+        void Tick()
+        {
+            if (ready != null) FinishUpdate();
+            double now = watch.Elapsed.TotalSeconds, dt = Math.Min(0.5, now - last); last = now;
+            if (now > nextCheck) { nextCheck = now + 6 * 3600; Look(false); }
+            updateItem.Text = found != null ? "Update to version " + found.Number : "Check for updates (this is version " + Updater.Version + ")";
+            if (news != null && news != shownNews) { shownNews = news; newsUntil = now + 6; }
+            if (demo != null)
+            {
+                if (demoPause > 0) { demoPause -= dt; if (demoPause <= 0) NextDemo(); return; }
+                // The approach plays at double speed.
+                View v = view;
+                for (int i = 0; i < 2; i++) v = coach.Update(demo.Step(dt), dt);
+                if (v.Right == "") v.Right = "Demo";
+                Show(v);
+                if (demo.Done) demoPause = 6;
+                return;
+            }
+            if (!sim.Connected)
+            {
+                if (now >= nextTry) { nextTry = now + 3; sim.Connect(); lastFresh = now; }
+                if (!sim.Connected) { View w = new View(); w.Cue = sim.Problem != "" ? sim.Problem : "Waiting for the sim to start."; Show(w); return; }
+            }
+            if (sim.Poll(flight)) { double step = Math.Min(0.5, now - lastFresh); lastFresh = now; Show(coach.Update(flight, step)); }
+            else if (now - lastFresh > 3) { View w = new View(); w.Cue = "Sim is paused or loading."; Show(w); }
+        }
+
+        public void Show(View v)
+        {
+            if (v.Kind == "message" && v.Level == 0 && !OnApproach && news != null && news != "")
+            {
+                if (busy || watch.Elapsed.TotalSeconds < newsUntil) { v.Left = "Landing coach"; v.Cue = news; } else { news = null; shownNews = ""; }
+            }
+            view = v; bool want = v.Kind == "sliders" || v.Kind == "goaround";
+            if (want != tall) { tall = want; Fit(); }
+            double o = v.Level > 0 ? 1.0 : 0.82;        // see-through when nothing needs you
+            if (Math.Abs(Opacity - o) > 0.01) Opacity = o;
+            Invalidate();
+        }
+
+        float High { get { return tall ? TallH + (words ? CueH : 0) : ShortH; } }
+        void Fit() { ClientSize = new Size((int)Math.Round(W * scale), (int)Math.Round(High * scale)); }
+
+        // Slides the markers smoothly to their new spots.
+        void Glide()
+        {
+            bool moved = false;
+            for (int i = 0; i < view.Tiles.Count; i++)
+            {
+                double to = Math.Max(-4, Math.Min(4, view.Tiles[i].Pos)), gap = to - pos[i];
+                if (Math.Abs(gap) > 0.01) { pos[i] += gap * 0.3; moved = true; }
+            }
+            if (moved) Invalidate();
+        }
+
+        // ---- Drawing ----
+        static Color Hex(string s) { return ColorTranslator.FromHtml("#" + s); }
+        static readonly Color[] Fill = { Hex("2C2C2C"), Hex("EF9F27"), Hex("A32D2D") };
+        static readonly Color[] Ink = { Hex("EFEFEF"), Hex("412402"), Hex("FFFFFF") };
+        static readonly Color[] BlockFill = { Color.Empty, Hex("412402"), Hex("FFFFFF") };
+        static readonly Color[] BlockInk = { Color.Empty, Hex("FAEEDA"), Hex("791F1F") };
+
+        static void Block(Graphics g, Color c, float x, float y, float w, float h, float r)
+        {
+            using (GraphicsPath p = new GraphicsPath())
+            using (SolidBrush b = new SolidBrush(c))
+            {
+                float q = r * 2;
+                p.AddArc(x, y, q, q, 180, 90); p.AddArc(x + w - q, y, q, q, 270, 90);
+                p.AddArc(x + w - q, y + h - q, q, q, 0, 90); p.AddArc(x, y + h - q, q, q, 90, 90);
+                p.CloseFigure(); g.FillPath(b, p);
+            }
+        }
+
+        static void Words(Graphics g, string s, float px, bool bold, Color c, float x, float y, float w, float h, StringAlignment al, bool wrap)
+        {
+            using (Font f = new Font("Segoe UI", px, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel))
+            using (SolidBrush b = new SolidBrush(c))
+            using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
+            {
+                sf.Alignment = al; sf.LineAlignment = StringAlignment.Center;
+                if (!wrap) sf.FormatFlags |= StringFormatFlags.NoWrap;
+                g.DrawString(s, f, b, new RectangleF(x, y, w, h), sf);
+            }
+        }
+
+        static Pen Round(Color c, float w) { Pen p = new Pen(c, w); p.StartCap = p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round; return p; }
+
+        // Go around: power up and climb.
+        static void Arrow(Graphics g, Color c, float x, float y, float r)
+        {
+            using (Pen p = Round(c, r * 0.28f))
+            {
+                g.DrawLine(p, x, y + r, x, y - r * 0.9f);
+                g.DrawLines(p, new PointF[] { new PointF(x - r * 0.75f, y - r * 0.2f), new PointF(x, y - r), new PointF(x + r * 0.75f, y - r * 0.2f) });
+            }
+        }
+
+        // Eyes outside.
+        static void Eye(Graphics g, float x, float y)
+        {
+            using (GraphicsPath p = new GraphicsPath())
+            using (Pen n = Round(Ink[0], 4))
+            using (SolidBrush b = new SolidBrush(Ink[0]))
+            {
+                p.AddBezier(x - 32, y, x - 14, y - 25, x + 14, y - 25, x + 32, y); p.AddBezier(x + 32, y, x + 14, y + 25, x - 14, y + 25, x - 32, y);
+                p.CloseFigure(); g.DrawPath(n, p); g.FillEllipse(b, x - 9, y - 9, 18, 18);
+            }
+        }
+
+        static readonly Color[] Track = { Hex("444444"), Hex("BA7517"), Hex("791F1F") };
+        static readonly Color[] Slot = { Hex("2C2C2C"), Hex("412402"), Hex("501313") };
+        static readonly Color[] SlotEdge = { Hex("878787"), Hex("412402"), Hex("FFFFFF") };
+
+        static void Framed(Graphics g, Color edge, Color fill, float x, float y, float w, float h, float r)
+        {
+            Block(g, edge, x, y, w, h, r); Block(g, fill, x + 2, y + 2, w - 4, h - 4, r - 2);
+        }
+
+        // The target number wears the same outline as the slot it belongs to.
+        static void Chip(Graphics g, Tile t, float x, float y, float w)
+        {
+            int L = t.Level;
+            if (L == 0) Framed(g, SlotEdge[0], Fill[0], x, y, w, 26, 6); else Block(g, BlockFill[L], x, y, w, 26, 6);
+            Words(g, t.Target, L > 0 ? 19 : 15, L > 0, L > 0 ? BlockInk[L] : Ink[0], x, y, w, 26, StringAlignment.Center, false);
+        }
+
+        void Slider(Graphics g, Tile t, int i, float top)
+        {
+            int L = t.Level; float s = (float)pos[i];
+            if (i < 4)
+            {
+                float x = 12 + i * 73, w = 67, mid = top + 110, cx = x + w / 2;
+                Block(g, Fill[L], x, top, w, 256, 8);
+                Words(g, t.Label, 12, false, Ink[L], x, top + 5, w, 17, StringAlignment.Center, false);
+                Block(g, Track[L], cx - 7, mid - 82, 14, 164, 7);
+                Framed(g, SlotEdge[L], Slot[L], cx - 25, mid - 18, 50, 36, 6);
+                Block(g, Color.White, cx - 19, mid - s * 18 - 6, 38, 12, 6);
+                Words(g, t.Value, 18, false, Ink[L], x, top + 197, w, 24, StringAlignment.Center, false);
+                Chip(g, t, x + 6, top + 224, w - 12);
+                return;
+            }
+            float y = top + 262, my = y + 58;
+            Block(g, Fill[L], 12, y, 286, 84, 8);
+            Words(g, t.Label, 12, false, Ink[L], 22, y + 6, 90, 26, StringAlignment.Near, false);
+            Words(g, t.Value, 18, false, Ink[L], 130, y + 6, 92, 26, StringAlignment.Far, false);
+            Chip(g, t, 235, y + 6, 55);
+            Block(g, Track[L], 22, my - 7, 266, 14, 7);
+            Framed(g, SlotEdge[L], Slot[L], 155 - 25, my - 19, 50, 38, 6);
+            Block(g, Color.White, 155 + s * 25 * 1.2f - 6, my - 15, 12, 30, 6);
+        }
+
+        protected override void OnPaint(PaintEventArgs e) { Draw(e.Graphics); }
+
+        void Draw(Graphics g)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.ScaleTransform(scale, scale);
+            float hgt = High; View v = view;
+            g.Clear(v.Level == 2 ? Hex("E24B4A") : Hex("444444"));
+            using (SolidBrush b = new SolidBrush(Hex("191919"))) g.FillRectangle(b, 4, 4, W - 8, hgt - 8);
+            Words(g, v.Left, 13, false, Hex("D1D1D1"), 14, 9, 200, 20, StringAlignment.Near, false);
+            if (Offer) { Block(g, Hex("185FA5"), 226, 8, 70, 21, 6); Words(g, "Update", 13, true, Color.White, 226, 8, 70, 21, StringAlignment.Center, false); }
+            else Words(g, v.Right, 13, false, Hex("D1D1D1"), 160, 9, 136, 20, StringAlignment.Far, false);
+            float top = 32;
+            if (v.Kind == "message" || (words && tall) || (words && v.Kind != "sliders"))
+            {
+                Block(g, Fill[v.Level], 12, top, 286, 62, 8);
+                Words(g, v.Cue, 16, true, Ink[v.Level], 23, top + 2, 266, 58, StringAlignment.Near, true);
+                top += CueH;
+            }
+            if (v.Kind == "goaround") { Block(g, Fill[2], 12, top, 286, hgt - top - 12, 8); Arrow(g, Color.White, 155, top + (hgt - top - 12) / 2, 95); }
+            else if (!words && v.Kind != "sliders" && v.Kind != "message")
+            {
+                Block(g, Fill[0], 12, 32, 286, 62, 8);
+                if (v.Kind == "climb") Arrow(g, Ink[0], 155, 63, 22);
+                if (v.Kind == "eyes") Eye(g, 155, 63);
+                if (v.Kind == "landed") using (Pen p = Round(Ink[0], 6)) g.DrawLines(p, new PointF[] { new PointF(139, 64), new PointF(150, 75), new PointF(172, 51) });
+            }
+            if (v.Kind == "sliders") for (int i = 0; i < v.Tiles.Count; i++) Slider(g, v.Tiles[i], i, top);
+            using (Pen p = new Pen(Hex("878787"), 1.5f)) { g.DrawLine(p, W - 6, hgt - 14, W - 14, hgt - 6); g.DrawLine(p, W - 6, hgt - 10, W - 10, hgt - 6); }
+        }
+
+        // ---- Drag to move, drag the bottom-right corner to resize ----
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            if (Offer && e.X > 222 * scale && e.Y < 32 * scale) { UpdateClick(); return; }
+            int c = (int)(24 * scale); mode = e.X > ClientSize.Width - c && e.Y > ClientSize.Height - c ? 2 : 1;
+            grab = mode == 2 ? MousePosition : e.Location; grabScale = scale;
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (mode == 1) Location = new Point(Left + e.X - grab.X, Top + e.Y - grab.Y);
+            if (mode == 2) { scale = Math.Max(0.7f, Math.Min(4f, grabScale + (MousePosition.X - grab.X) / W)); Fit(); Invalidate(); }
+        }
+        protected override void OnMouseUp(MouseEventArgs e) { mode = 0; SaveSettings(); }
+
+        string SettingsFile { get { return Path.Combine(dir, "settings.txt"); } }
+        void SaveSettings() { try { File.WriteAllText(SettingsFile, string.Format(CultureInfo.InvariantCulture, "{0} {1} {2:0.000} {3}", Left, Top, scale, words ? 1 : 0)); } catch (Exception) { } }
+        void LoadSettings()
+        {
+            try
+            {
+                string[] p = File.ReadAllText(SettingsFile).Split(' ');
+                Point q = new Point(int.Parse(p[0], CultureInfo.InvariantCulture), int.Parse(p[1], CultureInfo.InvariantCulture));
+                foreach (Screen s in Screen.AllScreens) if (s.WorkingArea.Contains(new Point(q.X + 40, q.Y + 20))) Location = q;
+                scale = Math.Max(0.7f, Math.Min(4f, float.Parse(p[2], CultureInfo.InvariantCulture)));
+                words = p.Length > 3 && p[3].Trim() == "1";
+            }
+            catch (Exception) { }
+        }
+        void WriteLog(string s) { try { File.AppendAllText(Path.Combine(dir, "log.txt"), DateTime.Now.ToString("s") + "  " + s + "\r\n"); } catch (Exception) { } }
+        protected override void OnFormClosed(FormClosedEventArgs e) { SaveSettings(); coach.Finish(); sim.Close(); base.OnFormClosed(e); }
+
+        // For checking the drawing without a screen.
+        public static void Picture(string dir, View v, string file)
+        {
+            using (Box b = new Box(dir, false))
+            {
+                b.timer.Stop(); b.scale = 2; b.words = false; for (int i = 0; i < v.Tiles.Count; i++) b.pos[i] = Math.Max(-4, Math.Min(4, v.Tiles[i].Pos)); b.view = v; b.tall = v.Kind == "sliders" || v.Kind == "goaround";
+                using (Bitmap m = new Bitmap((int)(W * 2), (int)(b.High * 2)))
+                using (Graphics g = Graphics.FromImage(m)) { b.Draw(g); m.Save(file); }
+            }
+        }
+
+        [STAThread]
+        public static void Main(string[] args)
+        {
+            try { SetProcessDPIAware(); } catch (Exception) { }
+            Application.EnableVisualStyles();
+            string dir = AppDomain.CurrentDomain.BaseDirectory;
+            try { Application.Run(new Box(dir, Array.IndexOf(args, "--demo") >= 0)); }
+            catch (Exception e) { File.AppendAllText(Path.Combine(dir, "log.txt"), e + "\r\n"); MessageBox.Show(e.Message, "Landing Coach"); }
+        }
+    }
+}

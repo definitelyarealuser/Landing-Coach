@@ -1,0 +1,59 @@
+LANDING COACH (Cessna 172)
+
+Unzip the whole folder first. Don't run it from inside the zip.
+
+TRY IT WITHOUT THE SIM
+Double-click "Play Demo". It flies a sloppy approach that recovers and lands,
+then one that ends in a go-around. It plays at double speed.
+
+USE IT WITH THE SIM
+1. In MSFS 2024, set the display to windowed or borderless, not full screen.
+2. Double-click "Start Landing Coach". Order doesn't matter.
+3. Load the Cessna 172 on a 4 or 5 mile final to a runway.
+The box wakes up when you're lined up within about 8 miles.
+
+THE BOX
+Drag it to move it. Drag the bottom-right corner to resize it.
+Right-click for the demo, Show instructions, your landings folder, and Close.
+The white marker is you. The slot in the middle is the target.
+Top number: you. Boxed number: the target.
+Amber means fix this soon. Red means act now.
+Runway line: marker on the left means you're left of the runway.
+Vert speed: minus means going down.
+Big red arrow: go around. Full power, then climb.
+Eye: look outside, at the far end of the runway.
+Height is feet above the runway. The altimeter in the cockpit shows feet above
+sea level, so those two numbers won't match.
+
+UPDATES
+When a new version is out, a blue Update button appears in the box between
+flights. One click downloads it, builds it and restarts the coach. Your settings
+and landings stay. The last version is kept in the "previous" folder. If you
+changed any limits in src\Coach.cs, an update replaces them.
+
+HOW IT GETS BETTER
+Every approach is recorded in the landings folder. The coach also checks its own
+behavior and writes what it finds to landings\quirks.txt: flickering or
+contradictory messages, bad data, wrong runway height, landings it slept through.
+It never changes its rules by itself, and it doesn't learn from how you fly.
+
+IF WINDOWS WARNS YOU
+The first start builds the program from the code in the src folder, using a
+tool that's already part of Windows. It has no publisher signature, so Windows
+may ask whether to run it.
+
+IF SOMETHING'S WRONG
+Look at log.txt and build.txt in this folder.
+
+GOOD TO KNOW
+- It only reads from the sim. It can't move your controls.
+- The nose targets are estimates until they're tuned from real landings.
+- Each approach is saved in the landings folder as a spreadsheet file.
+- Some small airports, mostly outside the US, are missing from the runway list.
+- For the sim only. Not for real flying.
+
+WHERE THINGS COME FROM
+Rules: FAA Airplane Flying Handbook, chapter 9. Cessna 172S handbook speeds.
+You can change the limits at the top of src\Coach.cs.
+Runways: OurAirports (public domain).
+SimConnect.dll: Microsoft's sim connector, from the Python SimConnect package.
