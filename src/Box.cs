@@ -67,7 +67,7 @@ namespace LandingCoach
         View view = new View();
         Demo demo; int demoPart;
         readonly Updater updater; Updater.Release found; ToolStripMenuItem updateItem;
-        volatile string news; volatile string ready; volatile bool busy; volatile int misses; string shownNews = ""; double newsUntil, checkedAt, nextCheck = 3;
+        volatile string news; volatile string ready; volatile bool busy; bool closing; volatile int misses; string shownNews = ""; double newsUntil, checkedAt, nextCheck = 3;
         double last, lastFresh, nextTry, demoPause;
         float scale = 1; bool tall; Point grab; int mode; float grabScale;
 
@@ -157,12 +157,13 @@ namespace LandingCoach
             catch (Exception e) { WriteLog("update: " + e.Message); news = "Update failed. Nothing was changed."; busy = false; return; }
             WriteLog("updated to version " + found.Number);
             ProcessStartInfo p = new ProcessStartInfo(Path.Combine(dir, "LandingCoach.exe")); p.WorkingDirectory = dir; p.UseShellExecute = false;
-            Process.Start(p); Close();
+            closing = true; sim.Close(); Process.Start(p); Close();
         }
 
         void Tick()
         {
-            if (ready != null) FinishUpdate();
+            if (closing) return;
+            if (ready != null) { FinishUpdate(); if (closing) return; }
             double now = watch.Elapsed.TotalSeconds, dt = Math.Min(0.5, now - last); last = now;
             if (now > nextCheck && !busy)
             {
@@ -203,7 +204,8 @@ namespace LandingCoach
             }
             view = v; bool want = v.Kind == "sliders" || v.Kind == "goaround";
             if (want != tall) { tall = want; Fit(); }
-            double o = v.Level > 0 ? 1.0 : 0.82;        // see-through when nothing needs you
+            bool lit = v.Level > 0; foreach (Tile t in v.Tiles) if (t.Level > 0) lit = true;
+            double o = lit ? 1.0 : 0.82;        // see-through when nothing needs you
             if (Math.Abs(Opacity - o) > 0.01) Opacity = o;
             Invalidate();
         }

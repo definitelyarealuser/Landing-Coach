@@ -122,7 +122,7 @@ namespace LandingCoach
         readonly Runways runways;
         readonly string logDir;
         readonly Tracer trace;
-        double pLat = 999, pLon, pAlt, frozen, airborne; bool slept, fixing; string heldCue = ""; int heldLevel; double heldAt;
+        double pLat = 999, pLon, pAlt, frozen, airborne; bool slept, fixing, helping; string heldCue = ""; int heldLevel; double heldAt;
         public RunwayEnd Rw;
         double t, trend, lastWorst, searchAt, vs, badFor, climbFor, message, speedTarget;
         bool primed, established, goAround, climbing, wasAir, landed;
@@ -181,7 +181,7 @@ namespace LandingCoach
             if (raw == 2) shown[i] = 2;
             else if (raw == 1 && on[i] >= Rules.AmberDelay) shown[i] = 1;
             else if (raw == 1 && shown[i] == 2) shown[i] = 1;
-            else if (raw == 0 && off[i] >= 1.5) shown[i] = 0;
+            else if (raw == 0 && off[i] >= 0.3) shown[i] = 0;
             return shown[i];
         }
 
@@ -275,24 +275,27 @@ namespace LandingCoach
             double hErr = h - hT, hTol = Math.Max(25, 37 * d), sErr = f.Ias - sT;
             double cTol = Math.Max(40, 55 * d);
             bool near = d < 3;
-            double k0 = shown[0] > 0 ? 0.8 : 1, k1 = shown[1] > 0 ? 0.8 : 1, k2 = shown[2] > 0 ? 0.8 : 1, k4 = shown[4] > 0 ? 0.8 : 1;   // once lit, must be clearly fixed to go out
             double sBig = Math.Max(raw, sT), sLow = Math.Min(raw, sT);     // the target steps by 5, so give the benefit of the doubt
             if (Math.Abs(hErr) <= hTol) established = true;
             // Joining the path from below while holding height is normal, so it isn't "too low".
             bool joining = !established && hErr < 0 && h > Rules.DecideHeight;
 
+            // Color follows the slider exactly: marker outside the slot lights it, inside doesn't. No exceptions
+            // for "already fixing it". The advice below takes that into account instead.
             int[] lv5 = new int[5];
-            double under = near ? Rules.SpeedUnder : 10, over = near ? Rules.SpeedOver : 15, vTol = 250;
-            if (f.Stall || f.Ias < low - Rules.SpeedUnder) lv5[0] = 2; else if (f.Ias < sLow - under * k0 || f.Ias > sBig + over * k0) lv5[0] = 1;
-            if (!joining && Math.Abs(hErr) > hTol * k1) lv5[1] = 1;
-            if (joining) { need = 0; vTol = 200; if (sink > 200) lv5[2] = 1; }
-            else { if (lv5[1] > 0) vTol = 120; double tooFast = sink - need;
-                // Dropping slowly while below the path, or quickly while above it, is the fix. Don't nag about it.
-                bool helping = tooFast < 0 ? hErr < 0 : hErr > hTol * 0.3;
-                if (Math.Abs(tooFast) > vTol * k2 && !helping) lv5[2] = 1; }
-            if (sink > Rules.MaxSink && h < 1000) lv5[2] = 2;
-            if (Math.Abs(f.PitchUp - pT) > 7) lv5[3] = 1;      // wide on purpose until tuned from real landings
-            if (Math.Abs(side) > cTol * k4) lv5[4] = 1;
+            double under = near ? Rules.SpeedUnder : 10, over = near ? Rules.SpeedOver : 15, vTol = 200;
+            if (joining) need = 0;
+            double[] at = new double[5];
+            at[0] = sErr > 0 ? Math.Max(0, f.Ias - sBig) / over : -Math.Max(0, sLow - f.Ias) / under;
+            at[1] = hErr / hTol;
+            at[2] = (need - sink) / vTol;
+            at[3] = (f.PitchUp - pT) / 7;                       // wide on purpose until tuned from real landings
+            at[4] = side / cTol;
+            for (int i = 0; i < 5; i++) lv5[i] = Math.Abs(at[i]) > 1 ? 1 : 0;
+            if (f.Stall || f.Ias < low - Rules.SpeedUnder) { lv5[0] = 2; at[0] = Math.Min(at[0], -1.2); }
+            if (sink > Rules.MaxSink && h < 1000) { lv5[2] = 2; at[2] = Math.Min(at[2], -1.6); }
+            // Dropping slowly while below the path, or quickly while above it, is the way back.
+            helping = !joining && (sink < need ? hErr < 0 : hErr > hTol * 0.3);
 
             // ---- Last few seconds ----
             if (h < 50 && !climbing) goAround = false;        // too late to be reading a box
@@ -329,18 +332,16 @@ namespace LandingCoach
             if (climbing) { v.Right = "Going around"; }
             else
             {
-                double drop = (need - sink) / vTol;
-                if (lv5[2] == 2) drop = Math.Min(drop, -1.6);       // over the limit always shows below the slot
-                v.Tiles.Add(new Tile("Nose", Deg(f.PitchUp), Deg(pT), lv5[3], (f.PitchUp - pT) / 7));
-                v.Tiles.Add(new Tile("Speed", N(f.Ias), N(sT), lv5[0], sErr / (sErr > 0 ? over : under)));
-                v.Tiles.Add(new Tile("Height", N(R(h, 10)), N(R(hT, 10)), lv5[1], hErr / hTol));
-                v.Tiles.Add(new Tile("Vert speed", Signed(R(-sink, 10)), Signed(R(-need, 10)), lv5[2], drop));
-                v.Tiles.Add(new Tile("Runway line", Side(side), "0", lv5[4], side / cTol));
+                v.Tiles.Add(new Tile("Nose", Deg(f.PitchUp), Deg(pT), lv5[3], at[3]));
+                v.Tiles.Add(new Tile("Speed", N(f.Ias), N(sT), lv5[0], at[0]));
+                v.Tiles.Add(new Tile("Height", N(R(h, 10)), N(R(hT, 10)), lv5[1], at[1]));
+                v.Tiles.Add(new Tile("Vert speed", Signed(R(-sink, 10)), Signed(R(-need, 10)), lv5[2], at[2]));
+                v.Tiles.Add(new Tile("Runway line", Side(side), "0", lv5[4], at[4]));
             }
             // Give each message time to be read, unless something more urgent comes up.
             if (v.Cue != heldCue)
             {
-                if (v.Kind == "sliders" && v.Level <= heldLevel && t - heldAt < 1.5 && heldCue != "") { v.Cue = heldCue; v.Level = heldLevel; }
+                if (v.Kind == "sliders" && v.Level <= heldLevel && t - heldAt < (heldLevel == 0 ? 4 : 1.5) && heldCue != "") { v.Cue = heldCue; v.Level = heldLevel; }
                 else { heldCue = v.Cue; heldLevel = v.Level; heldAt = t; }
             }
             bool settled = v.Level == 0 && !joining && Math.Abs(sErr) < 6 && Math.Abs(sink - onPath) < 150 && Math.Abs(hErr) < hTol;
@@ -370,7 +371,7 @@ namespace LandingCoach
         {
             level = 2;
             if (climbing) { level = 0; return f.Ias < 60 ? "Lower the nose a little and build speed." : "Good climb. Raise the flaps one step at a time."; }
-            bool isLow = lv[1] > 0 && hErr < 0, isHigh = lv[1] > 0 && hErr > 0, fast = lv[0] > 0 && sErr > 0, slow = lv[0] > 0 && !fast;
+            bool isLow = lv[1] > 0 && hErr < 0 && !joining, isHigh = lv[1] > 0 && hErr > 0, fast = lv[0] > 0 && sErr > 0, slow = lv[0] > 0 && !fast;
             if (f.Stall || (lv[0] == 2 && slow))
                 return goAround ? "Go around. Full power, nose low until you speed up." : isHigh ? "Slow! Lower the nose." : "Slow! Lower the nose and add power.";
             if (goAround) return "Go around. Full power, then climb.";
@@ -390,6 +391,7 @@ namespace LandingCoach
                 return closing ? "You're " + where + " of the runway, but closing in. Hold this." : "You're " + where + " of the runway. Turn " + turn + " slightly.";
             }
             if (joining) { level = lv[2] > 0 ? 1 : 0; return lv[2] > 0 ? "Too early to go down. Level off and hold this height." : "Hold this height until you meet the path down."; }
+            if (lv[2] > 0 && helping) { level = 0; return "Hold this. You're getting back to the path."; }
             if (lv[2] > 0) return sink > need ? "Dropping a bit fast. Add a little power." : "Start down. Reduce power a little.";
             if (lv[3] > 0) return f.PitchUp > PitchTarget(f.Flaps) ? "Nose is high. Check your speed." : "Nose is low. Check your speed.";
             level = 0;
