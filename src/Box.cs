@@ -403,7 +403,10 @@ namespace LandingCoach
                 Words(g, v.Cue, 16, true, Ink[v.Level], 23, top + 2, 266, 58, StringAlignment.Near, true);
                 top += CueH;
             }
-            if (v.Kind == "goaround") { Block(g, Fill[2], 12, top, 286, hgt - top - 12, 8); bool say = steps && v.Short != null; Arrow(g, Color.White, 155, top + (hgt - top - 72) / 2 + (say ? -34 : 4), 95);
+            if (v.Kind == "goaround") { Block(g, Fill[2], 12, top, 286, hgt - top - 12, 8); bool say = steps && v.Short != null;
+                Words(g, "Go around", 32, true, Color.White, 24, top + 12, 262, 44, StringAlignment.Center, false);
+                // The arrow fills the space between the title and whatever is below it.
+                float from = top + 66, to = hgt - (say ? 170 : 88), r = Math.Min(90, (to - from) / 2.28f); Arrow(g, Color.White, 155, (from + to) / 2, r);
                 if (say) Words(g, v.Short, 24, true, Color.White, 24, hgt - 160, 262, 76, StringAlignment.Center, true);
                 Framed(g, Color.White, Fill[2], 24, hgt - 72, 262, 48, 8); Words(g, "Ignore", 18, true, Color.White, 24, hgt - 72, 262, 48, StringAlignment.Center, false); }
             else if (!words && v.Kind != "sliders" && v.Kind != "message")

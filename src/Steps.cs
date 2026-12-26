@@ -15,7 +15,7 @@ namespace LandingCoach
 
         public int Throttle, Nose, Turn;                // percent, degrees, degrees. Plus is up or right. 0: leave it alone
         public bool Autopilot;
-        double thGoal, noGoal, trGoal, rate, off, at, speedWas, sinkNow, pitch, clock, sideRate; bool thOn, noOn, trOn, primed, acting; double since, trSince;
+        double thGoal, noGoal, trGoal, rate, off, at, speedWas, sinkNow, pitch; bool thOn, noOn, trOn, primed, acting; double since, trSince;
 
         public void Clear() { Throttle = Nose = Turn = 0; primed = thOn = noOn = trOn = acting = false; since = trSince = 99; }
 
