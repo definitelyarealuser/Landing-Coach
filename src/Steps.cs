@@ -11,13 +11,13 @@ namespace LandingCoach
     public class Steps
     {
         // Measured in the MSFS 2024 172: 1% of throttle is worth about 20 feet a minute of climb or descent.
-        public static double PerPercent = 20, SpeedTime = 9, NoseShare = 0.3, Wait = 5, Again = 9, Dead = 0.3, Gain = 3, Trigger = 0.7, Stop = 0.45, MaxThrottle = 20, MaxNose = 4, RateTime = 2, SpeedSmooth = 1.5, RateUse = 0.4;
+        public static double PerPercent = 20, SpeedTime = 22, NoseShare = 0.1, Wait = 6, Again = 9, Dead = 0.3, Gain = 3, MaxThrottle = 15, MaxNose = 4, SinkSmooth = 2, Keep = 0.8, RateTime = 5, SpeedSmooth = 2.5, RateUse = 1;
 
         public int Throttle, Nose, Turn;                // percent, degrees, degrees. Plus is up or right. 0: leave it alone
         public bool Autopilot;
-        double thGoal, noGoal, trGoal, rate, off, at, speedWas, sinkNow, pitch; bool thOn, noOn, trOn, primed, acting; double since, trSince;
+        double thGoal, noGoal, trGoal, rate, off, at, speedWas, sinkNow, pitch; bool thOn, noOn, trOn, primed; double since, trSince;
 
-        public void Clear() { Throttle = Nose = Turn = 0; primed = thOn = noOn = trOn = acting = false; since = trSince = 99; }
+        public void Clear() { Throttle = Nose = Turn = 0; primed = thOn = noOn = trOn = false; since = trSince = 99; }
 
         // Extra descent, in feet a minute, that brings you back to the path. None while you're comfortably inside the slot.
         public static double Correction(double off, double tol) { double past = Math.Max(0, Math.Abs(off) - tol * Dead); return Math.Sign(off) * Math.Min(300, past * Gain); }
@@ -31,41 +31,46 @@ namespace LandingCoach
         bool thUp, noUp, trUp;
 
         // speedOff: knots over target. speedAt, heightAt, sinkAt: 1 is the edge of the slot. sinkOver: feet a minute more than needed.
+        // dialsLit: height, vertical speed or speed is amber or red. lineLit: so is the runway line. Gray dials mean gray steps, always.
         // side: feet right of the line. track: degrees right of the runway's direction.
-        public void Update(double dt, double knots, double speedOff, double speedAt, double heightAt, double sinkOver, double throttle, double nose, double side, double track, double lineTol, bool tooSlow, bool autopilot)
+        public void Update(double dt, double knots, double speedOff, double speedAt, double heightAt, double sinkOver, double throttle, double nose, double side, double track, double lineTol, bool tooSlow, bool autopilot, bool dialsLit, bool lineLit)
         {
             if (!primed) { off = speedWas = speedOff; at = speedAt; rate = 0; sinkNow = sinkOver; pitch = nose; primed = true; }
             if (dt <= 0) return;
             // Smoothed, so a gust doesn't move the advice.
             rate += ((speedOff - speedWas) / dt - rate) * Math.Min(1, dt / RateTime); speedWas = speedOff;
             off += (speedOff - off) * Math.Min(1, dt / SpeedSmooth); at += (speedAt - at) * Math.Min(1, dt / SpeedSmooth); speedOff = off; speedAt = at;
-            sinkNow += (sinkOver - sinkNow) * Math.Min(1, dt / 0.8); pitch += (nose - pitch) * Math.Min(1, dt / 0.4);
+            sinkNow += (sinkOver - sinkNow) * Math.Min(1, dt / SinkSmooth); pitch += (nose - pitch) * Math.Min(1, dt / 0.4);
             since += dt; trSince += dt; Autopilot = autopilot;
             double fps = Math.Max(40, knots) * 1.688;
 
-            // ---- Is anything worth correcting? Starts near the edge of a slot, ends well inside it. ----
-            double worst = Math.Max(Math.Abs(speedAt), Math.Max(Math.Abs(sinkNow) / 200, heightAt * sinkNow < 0 ? 0 : Math.Abs(heightAt) * (Math.Abs(sinkNow) > 80 ? 1 : 0)));
-            acting = tooSlow || worst > (acting ? Stop : Trigger);
+            // ---- What would fix it right now? ----
+            // How much speed change you need each second, beyond what's already happening.
+            double want = Math.Max(-1.2, Math.Min(1.2, -speedOff / SpeedTime)) - rate * RateUse;
+            double climb = sinkNow + fps * want * 1.688 / 32.2 * 60;                            // missing (or extra) climb power, as feet a minute
+            double th = climb / PerPercent;
+            double no = sinkNow / 60 / fps * 57.3 + Math.Max(-8, Math.Min(12, speedOff)) * NoseShare;
+            bool slow = speedAt < -0.6, fast = speedAt > 0.7, below = heightAt < -0.7;
+            if (tooSlow) { th = Math.Max(th, 10); no = Math.Min(no, -2); }
+            if (slow) { th = Math.Max(0, th); no = Math.Min(0, no); }                           // never slower, never nose up while slow
+            if (fast) th = Math.Min(0, th);
+            if (below && !tooSlow) no = Math.Max(0, no);                                        // below the path, never push down
+            th = Math.Max(-MaxThrottle, Math.Min(MaxThrottle, th)); no = autopilot ? 0 : Math.Max(-MaxNose, Math.Min(MaxNose, no));
 
-            bool pending = Throttle != 0 || Nose != 0;
-            bool urgent = tooSlow && since > 1.5;
-            if (urgent || (acting && since > (pending ? Again : Wait)))
+            bool lit = dialsLit || tooSlow;
+            if (!lit) thOn = noOn = false;
+            else if (since > (thOn || noOn ? Again : tooSlow ? 1.5 : Wait))
             {
-                // How much speed change you need each second, beyond what's already happening.
-                double want = Math.Max(-1.2, Math.Min(1.2, -speedOff / SpeedTime)) - rate * RateUse;
-                double climb = sinkNow + fps * want * 1.688 / 32.2 * 60;                        // missing (or extra) climb power, as feet a minute
-                double th = climb / PerPercent;
-                double no = sinkNow / 60 / fps * 57.3 + Math.Max(-8, Math.Min(12, speedOff)) * NoseShare;
-                bool slow = speedAt < -0.6, fast = speedAt > 0.7, below = heightAt < -0.7;
-                if (tooSlow) { th = Math.Max(th, 15); no = Math.Min(no, -2); }
-                if (slow) { th = Math.Max(0, th); no = Math.Min(0, no); }                       // never slower, never nose up while slow
-                if (fast) th = Math.Min(0, th);
-                if (below && !tooSlow) no = Math.Max(0, no);                                    // below the path, never push down
-                th = Math.Max(-MaxThrottle, Math.Min(MaxThrottle, th)); no = Math.Max(-MaxNose, Math.Min(MaxNose, no));
-                thOn = Math.Abs(th) >= 4; noOn = Math.Abs(no) >= 0.8 && !autopilot;
+                thOn = Math.Abs(th) >= 4; noOn = Math.Abs(no) >= 0.8;
                 thGoal = Math.Max(0, Math.Min(100, throttle + th)); thUp = th > 0;
                 noGoal = pitch + no; noUp = no > 0;
                 if (thOn || noOn) since = 0;
+            }
+            else if (since > 1.5)
+            {
+                // The situation moved on: drop a step that isn't needed any more, shrink one that's now too big. Never grow one mid-step.
+                if (thOn) { double left = thGoal - throttle; if (th * left <= 0 || Math.Abs(th) < 2) thOn = false; else if (Math.Abs(th) < Math.Abs(left) * Keep) thGoal = throttle + th; }
+                if (noOn) { double left = noGoal - pitch; if (no * left <= 0 || Math.Abs(no) < 0.4) noOn = false; else if (Math.Abs(no) < Math.Abs(left) * Keep) noGoal = pitch + no; }
             }
             int wasT = Throttle, wasN = Nose;
             Throttle = thOn ? Left(thGoal, throttle, thUp, 5, 2.5) : 0; if (Throttle == 0) thOn = false;
@@ -75,7 +80,9 @@ namespace LandingCoach
             // ---- Runway line ----
             double aim = Math.Abs(side) < lineTol * 0.25 ? 0 : Math.Max(-15, Math.Min(15, -side / (fps * 14) * 57.3));
             double turn = aim - track, soon = side + fps * Math.Sin(track / 57.3) * 10;
-            if (trSince > (Turn != 0 ? 8 : 3) && Math.Abs(turn) >= 2.5 && Math.Max(Math.Abs(side), Math.Abs(soon)) > lineTol * 0.7 && !autopilot) { trGoal = aim; trUp = turn > 0; trOn = true; trSince = 0; }
+            bool cross = Math.Abs(track) >= 4 && side * track >= 0 && Math.Abs(soon) > lineTol;   // about to cross the line: straighten out
+            if (!lineLit && !cross) trOn = false;
+            if (trSince > (Turn != 0 ? 8 : 3) && Math.Abs(turn) >= 2.5 && (lineLit || cross) && !autopilot) { trGoal = aim; trUp = turn > 0; trOn = true; trSince = 0; }
             int wasR = Turn; Turn = trOn ? Left(trGoal, track, trUp, 1, 0.8) : 0; if (Turn == 0) trOn = false; if (wasR != 0 && Turn == 0) trSince = 0;
             if (autopilot) { Nose = Turn = 0; noOn = trOn = false; }
         }

@@ -42,6 +42,8 @@ sea level, so those two numbers won't match.
 
 THROTTLE AND NOSE STEPS (Cessna 172 only for now)
 The boxes above the sliders say what to do. White means do it. Gray means leave it.
+They only ask for a change when a dial is amber or red. The one exception is a turn
+to straighten out as you reach the runway line.
 "Throttle good" means the throttle is set right, even if a slider is still amber.
 Leave it alone and let the airplane catch up.
 "Throttle up 15%" counts down as you push the throttle in, and "Nose up 2°" counts
