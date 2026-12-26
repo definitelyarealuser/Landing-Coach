@@ -28,10 +28,10 @@ planes.txt lists every number and where it came from.
 THE BOX
 Drag it to move it. Drag the bottom-right corner to resize it.
 Right-click for the demo, Show instructions, your landings folder, and Close.
-The white marker is you. The slot in the middle is the target.
+The number tag is you. The thick band is the target zone, with a notch at the target.
 Top number: you. Boxed number: the target.
 Amber means fix this soon. Red means act now.
-Runway line: marker on the left means you're left of the runway.
+Runway line: tag on the left means you're left of the runway.
 Vert speed: minus means going down.
 Big red arrow: go around. Full throttle, then climb.
 Ignore, under the arrow: brings the sliders back and stops go-around calls for

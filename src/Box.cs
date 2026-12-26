@@ -334,8 +334,8 @@ namespace LandingCoach
             }
         }
 
-        static readonly Color[] Track = { Hex("444444"), Hex("BA7517"), Hex("791F1F") };
-        static readonly Color[] Slot = { Hex("2C2C2C"), Hex("412402"), Hex("501313") };
+        static readonly Color[] ScaleLine = { Hex("878787"), Hex("854F0B"), Hex("F09595") };
+        static readonly Color[] Band = { Hex("B3B3B3"), Hex("412402"), Hex("FFFFFF") };
         static readonly Color[] SlotEdge = { Hex("878787"), Hex("412402"), Hex("FFFFFF") };
 
         static void Framed(Graphics g, Color edge, Color fill, float x, float y, float w, float h, float r)
@@ -351,29 +351,40 @@ namespace LandingCoach
             Words(g, t.Target, L > 0 ? 19 : 15, L > 0, L > 0 ? BlockInk[L] : Ink[0], x, y, w, 26, StringAlignment.Center, false);
         }
 
+        // The marker is a number tag on a fixed scale, like the vertical speed pointer on a glass cockpit. Its tip points at where you are.
+        // Thick band: the target zone, with a notch at the target itself. A slider changes color when the tip leaves the band.
+        static void NumberTag(Graphics g, int L, string value, PointF[] shape, float x, float y, float w, float h)
+        {
+            using (SolidBrush br = new SolidBrush(L == 1 ? Ink[1] : Color.White)) g.FillPolygon(br, shape);
+            Words(g, value, 14, true, Fill[L], x - 4, y, w + 8, h, StringAlignment.Center, false);
+        }
+
         void Slider(Graphics g, Tile t, int i, float top)
         {
-            int L = t.Level; float s = (float)pos[i];
-            if (i < 4)
+            int L = t.Level; float s = (float)pos[i]; bool aim = t.Target != "";
+            using (Pen scaleLine = new Pen(ScaleLine[L], 2)) using (Pen notch = new Pen(Ink[L], 2)) using (SolidBrush band = new SolidBrush(Band[L]))
             {
-                float x = 12 + i * 73, w = 67, mid = top + 110, cx = x + w / 2;
-                Block(g, Fill[L], x, top, w, 256, 8);
-                Words(g, t.Label, 12, false, Ink[L], x, top + 5, w, 17, StringAlignment.Center, false);
-                Block(g, Track[L], cx - 7, mid - 82, 14, 164, 7);
-                if (t.Target != "") Framed(g, SlotEdge[L], Slot[L], cx - 25, mid - 18, 50, 36, 6);
-                Block(g, Color.White, cx - 19, mid - s * 18 - 6, 38, 12, 6);
-                Words(g, t.Value, 18, false, Ink[L], x, top + 197, w, 24, StringAlignment.Center, false);
-                if (t.Target != "") Chip(g, t, x + 6, top + 224, w - 12);
-                return;
+                if (i < 4)
+                {
+                    float x = 12 + i * 73, w = 67, mid = top + 121, lx = x + 11;
+                    Block(g, Fill[L], x, top, w, 256, 8);
+                    Words(g, t.Label, 12, false, Ink[L], x, top + 5, w, 17, StringAlignment.Center, false);
+                    g.DrawLine(scaleLine, lx, mid - 92, lx, mid + 92); g.DrawLine(scaleLine, x + 4, mid - 91, lx + 1, mid - 91); g.DrawLine(scaleLine, x + 4, mid + 91, lx + 1, mid + 91);
+                    if (aim) { g.FillRectangle(band, lx - 3, mid - 21, 6, 42); g.DrawLine(notch, x + 2, mid, lx - 3, mid); }
+                    float y = mid - s * 21, l = x + 24, r = x + w - 1;
+                    NumberTag(g, L, t.Value, new PointF[] { new PointF(x + 16, y), new PointF(l, y - 12), new PointF(r, y - 12), new PointF(r, y + 12), new PointF(l, y + 12) }, l, y - 12, r - l, 24);
+                    if (aim) Chip(g, t, x + 6, top + 224, w - 12);
+                    return;
+                }
+                float ty = top + 262, ly = ty + 46, c = 155;
+                Block(g, Fill[L], 12, ty, 286, 84, 8);
+                Words(g, t.Label, 12, false, Ink[L], 22, ty + 6, 90, 26, StringAlignment.Near, false);
+                Chip(g, t, 235, ty + 6, 55);
+                g.DrawLine(scaleLine, c - 126, ly, c + 126, ly); g.DrawLine(scaleLine, c - 125, ly - 7, c - 125, ly + 1); g.DrawLine(scaleLine, c + 125, ly - 7, c + 125, ly + 1);
+                g.FillRectangle(band, c - 30, ly - 3, 60, 6); g.DrawLine(notch, c, ly - 10, c, ly - 3);
+                float tx = c + Math.Max(-112, Math.Min(112, s * 30));
+                NumberTag(g, L, t.Value, new PointF[] { new PointF(tx, ly + 5), new PointF(tx + 7, ly + 11), new PointF(tx + 28, ly + 11), new PointF(tx + 28, ly + 33), new PointF(tx - 28, ly + 33), new PointF(tx - 28, ly + 11), new PointF(tx - 7, ly + 11) }, tx - 28, ly + 11, 56, 22);
             }
-            float y = top + 262, my = y + 58;
-            Block(g, Fill[L], 12, y, 286, 84, 8);
-            Words(g, t.Label, 12, false, Ink[L], 22, y + 6, 90, 26, StringAlignment.Near, false);
-            Words(g, t.Value, 18, false, Ink[L], 130, y + 6, 92, 26, StringAlignment.Far, false);
-            Chip(g, t, 235, y + 6, 55);
-            Block(g, Track[L], 22, my - 7, 266, 14, 7);
-            Framed(g, SlotEdge[L], Slot[L], 155 - 25, my - 19, 50, 38, 6);
-            Block(g, Color.White, 155 + s * 25 * 1.2f - 6, my - 15, 12, 30, 6);
         }
 
         protected override void OnPaint(PaintEventArgs e) { Draw(e.Graphics); }
