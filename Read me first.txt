@@ -27,7 +27,8 @@ planes.txt lists every number and where it came from.
 
 THE BOX
 Drag it to move it. Drag the bottom-right corner to resize it.
-Right-click for Preferences, the demo, your landings folder, and Close.
+Right-click for Preferences, your landings folder, updates, and Close. The demos and
+your version number are in Preferences.
 The number tag is you. The thick band is the target zone, with a notch at the target.
 Top number: you. Boxed number: the target.
 Amber means fix this soon. Red means act now.
@@ -42,8 +43,8 @@ sea level, so those two numbers won't match.
 
 THROTTLE AND NOSE STEPS (Cessna 172 only for now)
 The boxes above the sliders say what to do. White means do it. Gray means leave it.
-They only ask for a change when a dial is amber or red. The one exception is a turn
-to straighten out as you reach the runway line.
+They only ask for a change when a dial is amber or red, with two exceptions: a turn to
+straighten out as you reach the runway line, and a warning if you're about to get too slow.
 "Throttle good" means the throttle is set right, even if a slider is still amber.
 Leave it alone and let the airplane catch up.
 "Throttle up 15%" counts down as you push the throttle in, and "Nose up 2°" counts
@@ -79,6 +80,11 @@ GOOD TO KNOW
 - Each approach is saved in the landings folder as a spreadsheet file.
 - Some small airports, mostly outside the US, are missing from the runway list.
 - For the sim only. Not for real flying.
+
+RUNWAY HEIGHTS
+Some airports list one height for the whole field, which can be 50 feet off on a hill or
+slope. After your first landing on a runway, the app saves its real height in
+"runway heights.txt" and uses it from then on. Delete that file to start over.
 
 WHERE THINGS COME FROM
 Steps: FAA Airplane Flying Handbook, chapter 4 (energy management), with throttle

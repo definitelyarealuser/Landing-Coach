@@ -106,14 +106,13 @@ namespace LandingCoach
             StartPosition = FormStartPosition.Manual; Text = "Landing Coach"; BackColor = Hex("191919");
             Fleet.Load(Path.Combine(dir, "planes.txt"));
             runways = Runways.Load(Path.Combine(dir, "runways.txt"));
+            runways.UseHeights(dir);
             coach = NewCoach();
             sim.Log = WriteLog;
             using (Graphics g = CreateGraphics()) scale = g.DpiX / 96f;
             Rectangle a = Screen.PrimaryScreen.WorkingArea; Location = new Point(a.Right - (int)(W * scale) - 30, a.Top + 60);
             Steps.SetResponse(3); LoadSettings(); Fit();
             ContextMenuStrip menu = new ContextMenuStrip();
-            menu.Items.Add("Play the demo", null, delegate { StartDemo(); });
-            menu.Items.Add("Stop the demo", null, delegate { demo = null; coach = NewCoach(); });
             menu.Items.Add("Open my landings folder", null, delegate { string p = Path.Combine(dir, "landings"); Directory.CreateDirectory(p); Process.Start(p); });
             menu.Items.Insert(0, new ToolStripMenuItem("Preferences...", null, delegate { ShowPreferences(); }));
             updater = new Updater(dir);
@@ -122,7 +121,7 @@ namespace LandingCoach
             menu.Items.Add("Close Landing Coach", null, delegate { Close(); });
             ContextMenuStrip = menu;
             if (startDemo) StartDemo();
-            timer.Interval = 50; timer.Tick += delegate { Tick(); if (!closing) { Glide(); StayOnTop(watch.Elapsed.TotalSeconds); } }; timer.Start();
+            timer.Interval = 50; timer.Tick += delegate { Tick(); if (!closing) { Glide(); StayOnTop(watch.Elapsed.TotalSeconds); if (prefs != null && !prefs.IsDisposed) prefs.Invalidate(); } }; timer.Start();
         }
 
         // ---- Preferences: every change shows on the box right away and is saved ----
@@ -136,6 +135,10 @@ namespace LandingCoach
             prefs.Add(Prefs.Slide("How often suggestions change", "Less often", "More often", 1, 5, delegate { return Steps.Response; }, delegate(int v) { Steps.SetResponse(v); Changed(); }));
             prefs.Add(Prefs.Toggle("Written instructions", "A line of text when suggestions are off", delegate { return words; }, delegate(bool on) { words = on; Changed(); }));
             prefs.Add(size);
+            prefs.Add(Prefs.Buttons("Demos", null, new Func<string>[] { delegate { return Playing(0) ? "Stop" : "Landing"; }, delegate { return Playing(1) ? "Stop" : "Go-around"; } }, new Action[] { delegate { PlayDemo(0); }, delegate { PlayDemo(1); } }));
+            updateNote = "";
+            prefs.Add(Prefs.Buttons("Check for updates", delegate { return "Version " + Updater.Version + (updateNote == "" ? "" : ". " + updateNote); },
+                new Func<string>[] { delegate { return found == null ? (busy ? "Checking" : "Check") : busy ? "Updating" : "Update"; } }, new Action[] { delegate { UpdateClick(); } }));
             prefs.Reset = delegate { steps = true; words = false; Steps.SetResponse(3); using (Graphics g = CreateGraphics()) scale = g.DpiX / 96f; Changed(); };
             prefs.Arrange(new Rectangle(Location, Size), Screen.FromControl(this).WorkingArea);
             prefs.Show(this);
@@ -154,7 +157,12 @@ namespace LandingCoach
             throw new InvalidDataException("runways.txt is damaged");
         }
 
-        void StartDemo() { demoPart = 0; NextDemo(); }
+        // demoLoop: the "Play Demo" file plays both over and over. From Preferences, each plays once and then the box goes back to the sim.
+        bool demoLoop;
+        void StartDemo() { demoLoop = true; demoPart = 0; NextDemo(); }
+        void PlayDemo(int which) { bool same = Playing(which); StopDemo(); if (same) return; coach.Finish(); demoLoop = false; demoPart = which; NextDemo(); }
+        bool Playing(int which) { return demo != null && (demoPart - 1) % 2 == which; }
+        void StopDemo() { if (demo == null) return; demo = null; coach = NewCoach(); }
         void NextDemo() { coach = new Coach(runways, null); demo = new Demo(DemoRunway(runways), demoPart % 2 == 0); demoPart++; demoPause = 0; }
 
         // ---- Updates ----
@@ -163,20 +171,21 @@ namespace LandingCoach
         bool Offer { get { return found != null && !busy && !OnApproach && !tall; } }
 
         // A short notice. It shows in every state, on an approach too.
-        void Say(string s) { news = s; newsCount++; }
+        void Say(string s, string brief) { updateNote = brief; news = s; newsCount++; }
+        volatile string updateNote = "";                 // the same news, short enough for Preferences
 
         void Look(bool asked)
         {
             if (busy) return; busy = true;
-            if (asked) Say("Checking for updates.");
+            if (asked) Say("Checking for updates.", "");
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 try
                 {
                     Updater.Release r = updater.Latest(); misses = 0;
-                    if (r.Number > Updater.Version) { found = r; if (asked) Say("Version " + r.Number + " is ready."); } else if (asked) Say("You're on the latest version: " + Updater.Version + ".");
+                    if (r.Number > Updater.Version) { found = r; if (asked) Say("Version " + r.Number + " is ready.", "Version " + r.Number + " is ready."); } else if (asked) Say("You're on the latest version: " + Updater.Version + ".", "That's the latest.");
                 }
-                catch (Exception e) { misses++; WriteLog("update check: " + e.Message); if (asked) Say("Couldn't check for updates."); }
+                catch (Exception e) { misses++; WriteLog("update check: " + e.Message); if (asked) Say("Couldn't check for updates.", "Couldn't check."); }
                 busy = false;
             });
         }
@@ -184,13 +193,13 @@ namespace LandingCoach
         void UpdateClick()
         {
             if (busy) return;
-            if (OnApproach) { if (found == null) Look(true); else Say("Version " + found.Number + " is ready. Land first."); return; }
+            if (OnApproach) { if (found == null) Look(true); else Say("Version " + found.Number + " is ready. Land first.", "Land first."); return; }
             if (found == null) { Look(true); return; }
-            Updater.Release r = found; busy = true; Say("Updating to version " + r.Number + ".");
+            Updater.Release r = found; busy = true; Say("Updating to version " + r.Number + ".", "");
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 try { ready = updater.Prepare(r); }
-                catch (Exception e) { WriteLog("update: " + e.Message); Say(e.Message.StartsWith("The update is still") ? "Not ready yet. Try again in 5 minutes." : "Update failed. Nothing was changed."); busy = false; }
+                catch (Exception e) { WriteLog("update: " + e.Message); bool early = e.Message.StartsWith("The update is still"); Say(early ? "Not ready yet. Try again in 5 minutes." : "Update failed. Nothing was changed.", early ? "Try in 5 minutes." : "Update failed."); busy = false; }
             });
         }
 
@@ -200,7 +209,7 @@ namespace LandingCoach
             if (OnApproach) return;                      // wait until you've landed
             ready = null;
             try { updater.Swap(found, side); }
-            catch (Exception e) { WriteLog("update: " + e.Message); Say("Update failed. Nothing was changed."); busy = false; return; }
+            catch (Exception e) { WriteLog("update: " + e.Message); Say("Update failed. Nothing was changed.", "Update failed."); busy = false; return; }
             WriteLog("updated to version " + found.Number);
             ProcessStartInfo p = new ProcessStartInfo(Path.Combine(dir, "LandingCoach.exe")); p.WorkingDirectory = dir; p.UseShellExecute = false;
             closing = true; sim.Close(); Process.Start(p); Close();
@@ -224,11 +233,11 @@ namespace LandingCoach
             if (newsCount != shownCount) { shownCount = newsCount; newsUntil = now + 6; }
             if (demo != null)
             {
-                if (demoPause > 0) { demoPause -= dt; if (demoPause <= 0) NextDemo(); return; }
+                if (demoPause > 0) { demoPause -= dt; if (demoPause <= 0) { if (demoLoop) NextDemo(); else StopDemo(); } return; }
                 // The approach plays at double speed.
                 View v = view;
                 for (int i = 0; i < 2; i++) v = coach.Update(demo.Step(dt), dt);
-                if (v.Right == "") v.Right = "Demo";
+                if (!v.Left.StartsWith("Demo")) v.Left = "Demo: " + v.Left;
                 Show(v);
                 if (demo.Done) demoPause = 6;
                 return;
@@ -374,7 +383,9 @@ namespace LandingCoach
 
         void Slider(Graphics g, Tile t, int i, float top)
         {
-            int L = t.Level; float s = (float)pos[i]; bool aim = t.Target != "";
+            float s = (float)pos[i]; bool aim = t.Target != "";
+            // Amber exactly while the drawn marker is outside the band, nothing else. Red still means act now.
+            int L = t.Level > 1 ? 2 : aim && Math.Abs(s) > 1 ? 1 : 0;
             using (Pen scaleLine = new Pen(ScaleLine[L], 2)) using (Pen notch = new Pen(Ink[L], 2)) using (SolidBrush band = new SolidBrush(Band[L]))
             {
                 if (i < 4)

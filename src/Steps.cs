@@ -11,7 +11,7 @@ namespace LandingCoach
     public class Steps
     {
         // Measured in the MSFS 2024 172: 1% of throttle is worth about 20 feet a minute of climb or descent.
-        public static double PerPercent = 20, SpeedTime = 22, NoseShare = 0.1, Wait = 6, Again = 9, Dead = 0.3, Gain = 3, MaxThrottle = 15, MaxNose = 4, SinkSmooth = 2, Keep = 0.8, RateTime = 5, SpeedSmooth = 2.5, RateUse = 1, Patience = 0, Least = 1.5;
+        public static double PerPercent = 20, SpeedTime = 22, NoseShare = 0.1, Wait = 6, Again = 9, Dead = 0.3, Gain = 3, MaxThrottle = 15, MaxNose = 4, SinkSmooth = 2, Keep = 0.8, RateTime = 5, SpeedSmooth = 2.5, RateUse = 1, Patience = 0, Least = 1.5, Ahead = 3, Big = 2;
 
         // How quickly the steps react, 1 (slowest) to 5 (fastest). Slower means more averaging, a longer wait before the first step,
         // and more time between steps. A red speed always gets an answer right away.
@@ -28,7 +28,7 @@ namespace LandingCoach
 
         public int Throttle, Nose, Turn;                // percent, degrees, degrees. Plus is up or right. 0: leave it alone
         public bool Autopilot;
-        double thGoal, noGoal, trGoal, rate, off, at, speedWas, sinkNow, pitch; bool thOn, noOn, trOn, primed; double since, trSince, litFor;
+        double thGoal, noGoal, trGoal, rate, off, at, speedWas, sinkNow, pitch; bool thOn, noOn, trOn, primed; double quick, fadeFor; bool wasSlow; double since, trSince, litFor;
 
         public void Clear() { Throttle = Nose = Turn = 0; primed = thOn = noOn = trOn = false; since = trSince = 99; litFor = 0; }
 
@@ -48,8 +48,11 @@ namespace LandingCoach
         // side: feet right of the line. track: degrees right of the runway's direction.
         public void Update(double dt, double knots, double speedOff, double speedAt, double heightAt, double sinkOver, double throttle, double nose, double side, double track, double lineTol, bool tooSlow, bool autopilot, bool dialsLit, bool lineLit)
         {
-            if (!primed) { off = speedWas = speedOff; at = speedAt; rate = 0; sinkNow = sinkOver; pitch = nose; primed = true; }
+            if (!primed) { off = speedWas = speedOff; at = speedAt; rate = 0; sinkNow = sinkOver; pitch = nose; quick = fadeFor = 0; primed = true; }
             if (dt <= 0) return;
+            // Losing speed fast enough to be too slow in a few seconds? Then say so before the dial does.
+            quick += ((speedOff - speedWas) / dt - quick) * Math.Min(1, dt / 1.5);
+            fadeFor = speedAt < -0.5 && speedAt + quick * Ahead / 5 < -1.25 ? fadeFor + dt : 0; bool fading = fadeFor > 0.7;
             // Smoothed, so a gust doesn't move the advice.
             rate += ((speedOff - speedWas) / dt - rate) * Math.Min(1, dt / RateTime); speedWas = speedOff;
             off += (speedOff - off) * Math.Min(1, dt / SpeedSmooth); at += (speedAt - at) * Math.Min(1, dt / SpeedSmooth); speedOff = off; speedAt = at;
@@ -65,15 +68,19 @@ namespace LandingCoach
             double no = sinkNow / 60 / fps * 57.3 + Math.Max(-8, Math.Min(12, speedOff)) * NoseShare;
             bool slow = speedAt < -0.6, fast = speedAt > 0.7, below = heightAt < -0.7;
             if (tooSlow) { th = Math.Max(th, 10); no = Math.Min(no, -2); }
+            else if (fading) { slow = true; if (sinkNow < -60 && !below) { th = 0; no = Math.Min(no, -1); } else th = Math.Max(th, 10); }   // high or level: the nose is the cause. Otherwise it needs throttle
             if (slow) { th = Math.Max(0, th); no = Math.Min(0, no); }                           // never slower, never nose up while slow
             if (fast) th = Math.Min(0, th);
             if (below && !tooSlow) no = Math.Max(0, no);                                        // below the path, never push down
             th = Math.Max(-MaxThrottle, Math.Min(MaxThrottle, th)); no = autopilot ? 0 : Math.Max(-MaxNose, Math.Min(MaxNose, no));
 
-            bool lit = dialsLit || tooSlow;
+            bool rising = tooSlow && !wasSlow; wasSlow = tooSlow;
+            bool lit = dialsLit || tooSlow || fading;
+            // Far off and not on its way back: don't wait the full time.
+            bool far = Math.Abs(heightAt) > 1 && heightAt * sinkNow < 0 && Math.Abs(sinkNow) > 200 * Big;
             litFor = lit ? litFor + dt : 0;
             if (!lit) { if (since > Least || !(thOn || noOn)) thOn = noOn = false; }
-            else if ((litFor >= Patience || tooSlow) && since > (thOn || noOn ? Again : tooSlow ? 1.5 : Wait))
+            else if ((litFor >= Patience || tooSlow || fading) && (rising && !thOn || since > (thOn || noOn ? Again : tooSlow || fading ? 1.5 : far ? Wait * 0.4 : Wait)))
             {
                 thOn = Math.Abs(th) >= 4; noOn = Math.Abs(no) >= 0.8;
                 thGoal = Math.Max(0, Math.Min(100, throttle + th)); thUp = th > 0;

@@ -64,7 +64,8 @@ namespace LandingCoach
         public string Airport, Name;
         public double Lat, Lon, Elev, FarElev, Heading, Length;   // Lat/Lon is where landing may begin
         public double Aim { get { return Math.Min(Rules.AimPoint, Length / 4); } }
-        public double AimElev { get { return Elev + (FarElev - Elev) * Aim / Length; } }
+        public double Measured = double.NaN;                      // the sim's real ground height, from a touchdown here
+        public double AimElev { get { return double.IsNaN(Measured) ? Elev + (FarElev - Elev) * Aim / Length : Measured; } }
     }
 
     public class Runways
@@ -104,7 +105,52 @@ namespace LandingCoach
             long k = Key((int)Math.Floor(e.Lat), (int)Math.Floor(e.Lon));
             List<RunwayEnd> l;
             if (!grid.TryGetValue(k, out l)) { l = new List<RunwayEnd>(); grid[k] = l; }
-            l.Add(e); Count++;
+            l.Add(e); Count++; byName[ap + "|" + name] = e;
+        }
+
+        // ---- Real runway heights ----
+        // Many airports list one height for the whole field, which is wrong by 50 feet or more on a slope or hilltop.
+        // The first touchdown on a runway shows its real height, so the next approach there aims at the right spot.
+        string heightsFile;
+        readonly Dictionary<string, RunwayEnd> byName = new Dictionary<string, RunwayEnd>();
+        public void UseHeights(string folder)
+        {
+            heightsFile = Path.Combine(folder, "runway heights.txt");
+            try
+            {
+                if (File.Exists(heightsFile)) foreach (string line in File.ReadAllLines(heightsFile)) { string[] p = line.Split('|'); RunwayEnd e; double v; if (p.Length > 2 && byName.TryGetValue(p[0] + "|" + p[1], out e) && double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out v)) e.Measured = v; }
+                else if (Directory.Exists(Path.Combine(folder, "landings"))) { foreach (string f in Directory.GetFiles(Path.Combine(folder, "landings"), "*.csv")) FromRecording(f); SaveHeights(); }
+            }
+            catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+
+        // The first time, look through the landings already recorded.
+        void FromRecording(string file)
+        {
+            string[] l = File.ReadAllLines(file); if (l.Length < 3) return;
+            string[] head = l[0].Split(','), names = l[1].Split(','); RunwayEnd e = null;
+            foreach (string part in head) { string[] w = part.Trim().Split(' '); if (w.Length == 3 && w[1] == "runway") byName.TryGetValue(w[0] + "|" + w[2], out e); }
+            int g = Array.IndexOf(names, "on_ground"), a = Array.IndexOf(names, "altitude"), c = Array.IndexOf(names, "cg_height"), d = Array.IndexOf(names, "miles_to_go"), s = Array.IndexOf(names, "feet_right_of_center");
+            if (e == null || g < 0 || a < 0 || c < 0 || d < 0 || s < 0) return;
+            for (int i = 2; i < l.Length; i++)
+            {
+                string[] p = l[i].Split(','); if (p.Length <= Math.Max(a, c) || p[g] != "1") continue;
+                Measure(e, double.Parse(p[a], CultureInfo.InvariantCulture) - double.Parse(p[c], CultureInfo.InvariantCulture), double.Parse(p[d], CultureInfo.InvariantCulture), double.Parse(p[s], CultureInfo.InvariantCulture)); return;
+            }
+        }
+
+        // Only near the aiming point and the center, and only if it's believable. Returns true if it changed something.
+        public bool Measure(RunwayEnd e, double ground, double miles, double side)
+        {
+            double off = ground - e.AimElev;
+            if (Math.Abs(miles) > 0.3 || Math.Abs(side) > 100 || Math.Abs(off) < 8 || Math.Abs(off) > 200) return false;
+            e.Measured = Math.Round(ground); return true;
+        }
+        public void SaveHeights()
+        {
+            if (heightsFile == null) return;
+            List<string> all = new List<string>(); foreach (KeyValuePair<string, RunwayEnd> k in byName) if (!double.IsNaN(k.Value.Measured)) all.Add(k.Key + "|" + k.Value.Measured.ToString("0", CultureInfo.InvariantCulture));
+            try { File.WriteAllLines(heightsFile, all.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
 
         public IEnumerable<RunwayEnd> Near(double lat, double lon)
@@ -279,6 +325,7 @@ namespace LandingCoach
                 trace.Touchdown(t, h, side, Math.Abs(vs), Diff(f.Track, Rw.Heading));
                 messageText = "Down at " + N(R(Math.Abs(vs), 10)) + " feet/min. " + plane.Touch;
                 AddLog(f, d, side, h, 0, 0, 0, "touchdown", true);
+                if (logDir != null && runways.Measure(Rw, f.Alt - f.CgHeight, d, side)) runways.SaveHeights();
             }
             if (landed && air && h > 50) landed = false;
             if (landed)
@@ -362,6 +409,7 @@ namespace LandingCoach
             View v = new View();
             v.Kind = climbing ? "climb" : goAround ? "goaround" : "sliders";
             v.Left = Name(); v.Right = Math.Max(0, d).ToString("0.0", CultureInfo.InvariantCulture) + " mi";
+            int[] now5 = (int[])lv5.Clone();                 // colors follow the marker instantly. The steps and messages use the steadier version
             for (int i = 0; i < 5; i++) lv5[i] = Settle(i, lv5[i], dt);
             if (goAround) for (int i = 0; i < 5; i++) if (i != 3 && lv5[i] == 1 && !climbing) lv5[i] = 2;
             if (climbing) for (int i = 1; i < 5; i++) lv5[i] = 0;
@@ -380,11 +428,11 @@ namespace LandingCoach
             if (climbing) { v.Right = "Going around"; }
             else
             {
-                v.Tiles.Add(new Tile("Nose", Deg(f.PitchUp), plane.NoseKnown ? Deg(pT) : "", lv5[3], plane.NoseKnown ? at[3] : f.PitchUp / 4));
-                v.Tiles.Add(new Tile("Vert speed", Signed(R(-sink, 10)), Signed(R(-need, 10)), lv5[2], at[2]));
-                v.Tiles.Add(new Tile("Height", N(R(h, 10)), N(R(hT, 10)), lv5[1], at[1]));
-                v.Tiles.Add(new Tile("Speed", N(f.Ias), (plane.Estimated(f) ? "~" : "") + N(sT), lv5[0], at[0]));
-                v.Tiles.Add(new Tile("Runway line", Side(side), "0", lv5[4], at[4]));
+                v.Tiles.Add(new Tile("Nose", Deg(f.PitchUp), plane.NoseKnown ? Deg(pT) : "", now5[3], plane.NoseKnown ? at[3] : f.PitchUp / 4));
+                v.Tiles.Add(new Tile("Vert speed", Signed(R(-sink, 10)), Signed(R(-need, 10)), now5[2], at[2]));
+                v.Tiles.Add(new Tile("Height", N(R(h, 10)), N(R(hT, 10)), now5[1], at[1]));
+                v.Tiles.Add(new Tile("Speed", N(f.Ias), (plane.Estimated(f) ? "~" : "") + N(sT), now5[0], at[0]));
+                v.Tiles.Add(new Tile("Runway line", Side(side), "0", now5[4], at[4]));
             }
             // Give each message time to be read, unless something more urgent comes up.
             if (v.Cue != heldCue)
