@@ -57,8 +57,8 @@ namespace LandingCoach
     public class Box : Form
     {
         const float W = 310, TallH = 392, ShortH = 108, CueH = 68, StepH = 112;
-        bool steps = true;                          // right-click option: show the action suggestions
-        bool words;                                 // right-click option: show the instruction line
+        bool steps = true;                          // preference: show the action suggestions
+        bool words;                                 // preference: show the instruction line
         readonly double[] pos = new double[5];
         readonly SimLink sim = new SimLink();
         Coach coach; readonly Runways runways; readonly string dir;
@@ -87,6 +87,7 @@ namespace LandingCoach
             try
             {
                 SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200 | 0x0400);
+                if (prefs != null && !prefs.IsDisposed) SetWindowPos(prefs.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0400);
                 int s; if (SHQueryUserNotificationState(out s) == 0 && (s == 3) != (screenState == 3))
                 {
                     if (s == 3) WriteLog("a game took over the whole screen. Windows won't draw the box over it in this mode");
@@ -109,17 +110,12 @@ namespace LandingCoach
             sim.Log = WriteLog;
             using (Graphics g = CreateGraphics()) scale = g.DpiX / 96f;
             Rectangle a = Screen.PrimaryScreen.WorkingArea; Location = new Point(a.Right - (int)(W * scale) - 30, a.Top + 60);
-            LoadSettings(); Fit();
+            Steps.SetResponse(3); LoadSettings(); Fit();
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Play the demo", null, delegate { StartDemo(); });
             menu.Items.Add("Stop the demo", null, delegate { demo = null; coach = NewCoach(); });
             menu.Items.Add("Open my landings folder", null, delegate { string p = Path.Combine(dir, "landings"); Directory.CreateDirectory(p); Process.Start(p); });
-            ToolStripMenuItem wi = new ToolStripMenuItem("Show instructions"); wi.Checked = words;
-            wi.Click += delegate { words = !words; wi.Checked = words; Fit(); Invalidate(); SaveSettings(); };
-            menu.Items.Add(wi);
-            ToolStripMenuItem st = new ToolStripMenuItem("Show action suggestions"); st.Checked = steps;
-            st.Click += delegate { steps = !steps; st.Checked = steps; Fit(); Invalidate(); SaveSettings(); };
-            menu.Items.Add(st);
+            menu.Items.Insert(0, new ToolStripMenuItem("Preferences...", null, delegate { ShowPreferences(); }));
             updater = new Updater(dir);
             updateItem = new ToolStripMenuItem("Check for updates (this is version " + Updater.Version + ")"); updateItem.Click += delegate { UpdateClick(); };
             menu.Items.Add(updateItem);
@@ -128,6 +124,23 @@ namespace LandingCoach
             if (startDemo) StartDemo();
             timer.Interval = 50; timer.Tick += delegate { Tick(); if (!closing) { Glide(); StayOnTop(watch.Elapsed.TotalSeconds); } }; timer.Start();
         }
+
+        // ---- Preferences: every change shows on the box right away and is saved ----
+        Prefs prefs;
+        void ShowPreferences()
+        {
+            if (prefs != null && !prefs.IsDisposed) { prefs.BringToFront(); return; }
+            prefs = new Prefs(scale);
+            Prefs.Item size = Prefs.Slide("Box size", "Smaller", "Bigger", 0, 20, delegate { return (int)Math.Round((Math.Min(2.7f, scale) - 0.7f) * 10); }, delegate(int v) { scale = 0.7f + v * 0.1f; Changed(); });
+            prefs.Add(Prefs.Toggle("Action suggestions", "The throttle, nose and turn boxes", delegate { return steps; }, delegate(bool on) { steps = on; Changed(); }));
+            prefs.Add(Prefs.Slide("How often suggestions change", "Less often", "More often", 1, 5, delegate { return Steps.Response; }, delegate(int v) { Steps.SetResponse(v); Changed(); }));
+            prefs.Add(Prefs.Toggle("Written instructions", "A line of text when suggestions are off", delegate { return words; }, delegate(bool on) { words = on; Changed(); }));
+            prefs.Add(size);
+            prefs.Reset = delegate { steps = true; words = false; Steps.SetResponse(3); using (Graphics g = CreateGraphics()) scale = g.DpiX / 96f; Changed(); };
+            prefs.Arrange(new Rectangle(Location, Size), Screen.FromControl(this).WorkingArea);
+            prefs.Show(this);
+        }
+        void Changed() { Fit(); Invalidate(); SaveSettings(); }
 
         // Clicking the box never takes the keyboard away from the sim.
         protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= 0x08000000; return p; } }
@@ -449,7 +462,7 @@ namespace LandingCoach
         protected override void OnMouseUp(MouseEventArgs e) { mode = 0; SaveSettings(); }
 
         string SettingsFile { get { return Path.Combine(dir, "settings.txt"); } }
-        void SaveSettings() { try { File.WriteAllText(SettingsFile, string.Format(CultureInfo.InvariantCulture, "{0} {1} {2:0.000} {3} {4}", Left, Top, scale, words ? 1 : 0, steps ? 1 : 0)); } catch (Exception) { } }
+        void SaveSettings() { try { File.WriteAllText(SettingsFile, string.Format(CultureInfo.InvariantCulture, "{0} {1} {2:0.000} {3} {4} {5}", Left, Top, scale, words ? 1 : 0, steps ? 1 : 0, Steps.Response)); } catch (Exception) { } }
         void LoadSettings()
         {
             try
@@ -460,6 +473,7 @@ namespace LandingCoach
                 scale = Math.Max(0.7f, Math.Min(4f, float.Parse(p[2], CultureInfo.InvariantCulture)));
                 words = p.Length > 3 && p[3].Trim() == "1";
                 steps = p.Length < 5 || p[4].Trim() != "0";
+                Steps.SetResponse(p.Length > 5 ? int.Parse(p[5], CultureInfo.InvariantCulture) : 3);
             }
             catch (Exception) { }
         }

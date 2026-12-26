@@ -11,13 +11,26 @@ namespace LandingCoach
     public class Steps
     {
         // Measured in the MSFS 2024 172: 1% of throttle is worth about 20 feet a minute of climb or descent.
-        public static double PerPercent = 20, SpeedTime = 22, NoseShare = 0.1, Wait = 6, Again = 9, Dead = 0.3, Gain = 3, MaxThrottle = 15, MaxNose = 4, SinkSmooth = 2, Keep = 0.8, RateTime = 5, SpeedSmooth = 2.5, RateUse = 1;
+        public static double PerPercent = 20, SpeedTime = 22, NoseShare = 0.1, Wait = 6, Again = 9, Dead = 0.3, Gain = 3, MaxThrottle = 15, MaxNose = 4, SinkSmooth = 2, Keep = 0.8, RateTime = 5, SpeedSmooth = 2.5, RateUse = 1, Patience = 0, Least = 1.5;
+
+        // How quickly the steps react, 1 (slowest) to 5 (fastest). Slower means more averaging, a longer wait before the first step,
+        // and more time between steps. A red speed always gets an answer right away.
+        public static int Response = 3;
+        static readonly double[,] Speeds = {
+            // average sink, average speed, wait after a step, before a new one replaces it, dial must be lit this long, step stays at least
+            { 3.5, 4.5, 14, 17, 3, 5 }, { 3, 4, 11, 14, 2.5, 4 }, { 3, 4, 8, 12, 2, 3 }, { 2, 2.5, 6, 9, 0, 1.5 }, { 1.2, 1.5, 4, 7, 0, 1.5 } };
+        public static void SetResponse(int level)
+        {
+            Response = Math.Max(1, Math.Min(5, level)); int i = Response - 1;
+            SinkSmooth = Speeds[i, 0]; SpeedSmooth = Speeds[i, 1]; Wait = Speeds[i, 2]; Again = Speeds[i, 3]; Patience = Speeds[i, 4]; Least = Speeds[i, 5];
+        }
+
 
         public int Throttle, Nose, Turn;                // percent, degrees, degrees. Plus is up or right. 0: leave it alone
         public bool Autopilot;
-        double thGoal, noGoal, trGoal, rate, off, at, speedWas, sinkNow, pitch; bool thOn, noOn, trOn, primed; double since, trSince;
+        double thGoal, noGoal, trGoal, rate, off, at, speedWas, sinkNow, pitch; bool thOn, noOn, trOn, primed; double since, trSince, litFor;
 
-        public void Clear() { Throttle = Nose = Turn = 0; primed = thOn = noOn = trOn = false; since = trSince = 99; }
+        public void Clear() { Throttle = Nose = Turn = 0; primed = thOn = noOn = trOn = false; since = trSince = 99; litFor = 0; }
 
         // Extra descent, in feet a minute, that brings you back to the path. None while you're comfortably inside the slot.
         public static double Correction(double off, double tol) { double past = Math.Max(0, Math.Abs(off) - tol * Dead); return Math.Sign(off) * Math.Min(300, past * Gain); }
@@ -58,15 +71,16 @@ namespace LandingCoach
             th = Math.Max(-MaxThrottle, Math.Min(MaxThrottle, th)); no = autopilot ? 0 : Math.Max(-MaxNose, Math.Min(MaxNose, no));
 
             bool lit = dialsLit || tooSlow;
-            if (!lit) thOn = noOn = false;
-            else if (since > (thOn || noOn ? Again : tooSlow ? 1.5 : Wait))
+            litFor = lit ? litFor + dt : 0;
+            if (!lit) { if (since > Least || !(thOn || noOn)) thOn = noOn = false; }
+            else if ((litFor >= Patience || tooSlow) && since > (thOn || noOn ? Again : tooSlow ? 1.5 : Wait))
             {
                 thOn = Math.Abs(th) >= 4; noOn = Math.Abs(no) >= 0.8;
                 thGoal = Math.Max(0, Math.Min(100, throttle + th)); thUp = th > 0;
                 noGoal = pitch + no; noUp = no > 0;
                 if (thOn || noOn) since = 0;
             }
-            else if (since > 1.5)
+            else if (since > Least || tooSlow)
             {
                 // The situation moved on: drop a step that isn't needed any more, shrink one that's now too big. Never grow one mid-step.
                 if (thOn) { double left = thGoal - throttle; if (th * left <= 0 || Math.Abs(th) < 2) thOn = false; else if (Math.Abs(th) < Math.Abs(left) * Keep) thGoal = throttle + th; }
@@ -82,7 +96,7 @@ namespace LandingCoach
             double turn = aim - track, soon = side + fps * Math.Sin(track / 57.3) * 10;
             bool cross = Math.Abs(track) >= 4 && side * track >= 0 && Math.Abs(soon) > lineTol;   // about to cross the line: straighten out
             if (!lineLit && !cross) trOn = false;
-            if (trSince > (Turn != 0 ? 8 : 3) && Math.Abs(turn) >= 2.5 && (lineLit || cross) && !autopilot) { trGoal = aim; trUp = turn > 0; trOn = true; trSince = 0; }
+            if (trSince > (Turn != 0 ? Again : Wait * 0.6) && Math.Abs(turn) >= 2.5 && (lineLit || cross) && !autopilot) { trGoal = aim; trUp = turn > 0; trOn = true; trSince = 0; }
             int wasR = Turn; Turn = trOn ? Left(trGoal, track, trUp, 1, 0.8) : 0; if (Turn == 0) trOn = false; if (wasR != 0 && Turn == 0) trSince = 0;
             if (autopilot) { Nose = Turn = 0; noOn = trOn = false; }
         }

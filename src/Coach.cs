@@ -368,12 +368,14 @@ namespace LandingCoach
 
             setup = notReady; plusSpeed = sErr;
             v.Cue = Cue(f, lv5, d, side, sErr, hErr, sink, need, gs, onPath, joining, out v.Level);
-            if (plane.HasSteps)
+            if (goAround || climbing) steps.Clear();
+            else if (plane.HasSteps)
             {
                 double off = raw == low ? f.Ias - raw : sErr > 0 ? Math.Max(0, f.Ias - sBig) : -Math.Max(0, sLow - f.Ias);
                 steps.Update(dt, gs, off, sErr > 0 ? sErr / over : sErr / under, joining ? 0 : at[1], sink - need, f.Throttle, f.PitchUp, side, Diff(f.Track, Rw.Heading), cTol, f.Stall || lv5[0] > 1 && sErr < 0, f.Autopilot, lv5[0] + lv5[1] + lv5[2] > 0, lv5[4] > 0);
                 v.Steps = steps;
             }
+            if (plane.HasSteps) v.Steps = steps;
             if (plane.HasSteps) v.Short = climbing ? v.Cue : goAround ? (f.Stall || f.Ias < plane.Floor(f) ? "Full throttle.\nNose low until you speed up." : f.Flaps > 22 ? "Full throttle.\nFlaps to 20. Climb." : "Full throttle. Climb.") : null;
             if (climbing) { v.Right = "Going around"; }
             else

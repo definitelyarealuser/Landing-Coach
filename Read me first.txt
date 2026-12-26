@@ -27,7 +27,7 @@ planes.txt lists every number and where it came from.
 
 THE BOX
 Drag it to move it. Drag the bottom-right corner to resize it.
-Right-click for the demo, Show instructions, your landings folder, and Close.
+Right-click for Preferences, the demo, your landings folder, and Close.
 The number tag is you. The thick band is the target zone, with a notch at the target.
 Top number: you. Boxed number: the target.
 Amber means fix this soon. Red means act now.
@@ -50,7 +50,8 @@ Leave it alone and let the airplane catch up.
 down as the nose comes up. Then it waits a few seconds for the airplane to react.
 The amounts are a close estimate, not a handbook figure. It corrects itself.
 It doesn't know about trim, rudder, wind or when to lower the flaps.
-To see only the dials, right-click the box and untick "Show action suggestions".
+Right-click the box and pick Preferences to turn the boxes off, or to change how
+often they change. "Less often" averages longer and waits longer between directions.
 
 UPDATES
 When a new version is out, a blue Update button appears in the box between
