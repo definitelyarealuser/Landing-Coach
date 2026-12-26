@@ -48,7 +48,7 @@ Leave it alone and let the airplane catch up.
 down as the nose comes up. Then it waits a few seconds for the airplane to react.
 The amounts are a close estimate, not a handbook figure. It corrects itself.
 It doesn't know about trim, rudder, wind or when to lower the flaps.
-To hide the steps, right-click the box and untick them.
+To see only the dials, right-click the box and untick "Show action suggestions".
 
 UPDATES
 When a new version is out, a blue Update button appears in the box between

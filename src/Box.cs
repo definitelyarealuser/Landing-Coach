@@ -57,7 +57,7 @@ namespace LandingCoach
     public class Box : Form
     {
         const float W = 310, TallH = 392, ShortH = 108, CueH = 68, StepH = 112;
-        bool steps = true;                          // right-click option: show the throttle and nose steps
+        bool steps = true;                          // right-click option: show the action suggestions
         bool words;                                 // right-click option: show the instruction line
         readonly double[] pos = new double[5];
         readonly SimLink sim = new SimLink();
@@ -117,7 +117,7 @@ namespace LandingCoach
             ToolStripMenuItem wi = new ToolStripMenuItem("Show instructions"); wi.Checked = words;
             wi.Click += delegate { words = !words; wi.Checked = words; Fit(); Invalidate(); SaveSettings(); };
             menu.Items.Add(wi);
-            ToolStripMenuItem st = new ToolStripMenuItem("Show throttle and nose steps (Cessna 172)"); st.Checked = steps;
+            ToolStripMenuItem st = new ToolStripMenuItem("Show action suggestions"); st.Checked = steps;
             st.Click += delegate { steps = !steps; st.Checked = steps; Fit(); Invalidate(); SaveSettings(); };
             menu.Items.Add(st);
             updater = new Updater(dir);
