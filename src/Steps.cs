@@ -81,8 +81,8 @@ namespace LandingCoach
         }
 
         static string By(int n) { return Math.Abs(n).ToString(CultureInfo.InvariantCulture); }
-        public string ThrottleText { get { return Throttle > 0 ? "Throttle up " + By(Throttle) + "%" : Throttle < 0 ? "Throttle down " + By(Throttle) + "%" : "Hold throttle"; } }
-        public string NoseText { get { return Autopilot ? "Autopilot" : Nose > 0 ? "Nose up " + By(Nose) + "°" : Nose < 0 ? "Nose down " + By(Nose) + "°" : "Hold nose still"; } }
+        public string ThrottleText { get { return Throttle > 0 ? "Throttle up " + By(Throttle) + "%" : Throttle < 0 ? "Throttle down " + By(Throttle) + "%" : "Throttle good"; } }
+        public string NoseText { get { return Autopilot ? "Autopilot" : Nose > 0 ? "Nose up " + By(Nose) + "°" : Nose < 0 ? "Nose down " + By(Nose) + "°" : "Nose good"; } }
         public string TurnText { get { return Turn > 0 ? "Turn right " + By(Turn) + "°" : Turn < 0 ? "Turn left " + By(Turn) + "°" : "No turn"; } }
     }
 }
