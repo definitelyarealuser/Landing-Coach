@@ -403,14 +403,16 @@ namespace LandingCoach
                 Words(g, v.Cue, 16, true, Ink[v.Level], 23, top + 2, 266, 58, StringAlignment.Near, true);
                 top += CueH;
             }
-            if (v.Kind == "goaround") { Block(g, Fill[2], 12, top, 286, hgt - top - 12, 8); Arrow(g, Color.White, 155, top + (hgt - top - 72) / 2 + 4, 95);
+            if (v.Kind == "goaround") { Block(g, Fill[2], 12, top, 286, hgt - top - 12, 8); bool say = steps && v.Short != null; Arrow(g, Color.White, 155, top + (hgt - top - 72) / 2 + (say ? -34 : 4), 95);
+                if (say) Words(g, v.Short, 24, true, Color.White, 24, hgt - 160, 262, 76, StringAlignment.Center, true);
                 Framed(g, Color.White, Fill[2], 24, hgt - 72, 262, 48, 8); Words(g, "Ignore", 18, true, Color.White, 24, hgt - 72, 262, 48, StringAlignment.Center, false); }
             else if (!words && v.Kind != "sliders" && v.Kind != "message")
             {
                 Block(g, Fill[0], 12, 32, 286, 62, 8);
-                if (v.Kind == "climb") Arrow(g, Ink[0], 155, 63, 22);
-                if (v.Kind == "eyes") Eye(g, 155, 63);
-                if (v.Kind == "landed") using (Pen p = Round(Ink[0], 6)) g.DrawLines(p, new PointF[] { new PointF(139, 64), new PointF(150, 75), new PointF(172, 51) });
+                if (steps && v.Short != null) Words(g, v.Short, 19, true, Ink[0], 20, 32, 270, 62, StringAlignment.Center, true);
+                else if (v.Kind == "climb") Arrow(g, Ink[0], 155, 63, 22);
+                else if (v.Kind == "eyes") Eye(g, 155, 63);
+                else if (v.Kind == "landed") using (Pen p = Round(Ink[0], 6)) g.DrawLines(p, new PointF[] { new PointF(139, 64), new PointF(150, 75), new PointF(172, 51) });
             }
             if (v.Kind == "sliders") for (int i = 0; i < v.Tiles.Count; i++) Slider(g, v.Tiles[i], i, top);
             using (Pen p = new Pen(Hex("878787"), 1.5f)) { g.DrawLine(p, W - 6, hgt - 14, W - 14, hgt - 6); g.DrawLine(p, W - 6, hgt - 10, W - 10, hgt - 6); }

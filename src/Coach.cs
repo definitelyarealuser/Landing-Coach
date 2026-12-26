@@ -55,6 +55,7 @@ namespace LandingCoach
         public string Kind = "message";             // message, sliders, eyes, goaround, climb, landed
         public int Level;
         public List<Tile> Tiles = new List<Tile>();
+        public string Short;                        // few enough words to read while landing. Null: show the picture only
         public Steps Steps;                         // throttle, nose and turn. Null for planes that don't have them yet
     }
 
@@ -283,7 +284,7 @@ namespace LandingCoach
             if (landed)
             {
                 if (f.Gs < plane.SlowRoll) { SaveLog("landed"); string m = messageText; Reset(); message = 15; messageText = m.Split('.')[0] + ". Nice, you're down."; View nd = Plain(messageText); nd.Kind = "landed"; return nd; }
-                View lv = Plain(messageText); lv.Kind = "landed"; lv.Left = Name(); return lv;
+                View lv = Plain(messageText); lv.Kind = "landed"; lv.Left = Name(); if (plane.HasSteps) lv.Short = "Nose up. Stay straight.\nBrake gently."; return lv;
             }
 
             // ---- Targets ----
@@ -338,7 +339,7 @@ namespace LandingCoach
                 AddLog(f, d, side, h, hT, sT, need, "eyes outside", false);
                 View e = Plain(h > plane.FlareHeight ? plane.Look : plane.Flare);
                 if (f.Stall && h > plane.FlareHeight) { e.Cue = "Slow! Nose down, throttle up."; e.Level = 2; }
-                e.Kind = e.Level > 0 ? "message" : "eyes"; e.Left = Name(); return e;
+                e.Kind = e.Level > 0 ? "message" : "eyes"; e.Left = Name(); if (plane.HasSteps) e.Short = h > plane.FlareHeight ? "Look down the runway" : "Throttle to zero.\nNose up slowly."; return e;
             }
 
             // ---- Go around ----
@@ -373,6 +374,7 @@ namespace LandingCoach
                 steps.Update(dt, gs, off, sErr > 0 ? sErr / over : sErr / under, joining ? 0 : at[1], sink - need, f.Throttle, f.PitchUp, side, Diff(f.Track, Rw.Heading), cTol, f.Stall || f.Ias < plane.Floor(f) - 2, f.Autopilot);
                 v.Steps = steps;
             }
+            if (plane.HasSteps) v.Short = climbing ? v.Cue : goAround ? (f.Stall || f.Ias < plane.Floor(f) ? "Full throttle.\nNose low until you speed up." : f.Flaps > 22 ? "Full throttle.\nFlaps to 20. Climb." : "Full throttle. Climb.") : null;
             if (climbing) { v.Right = "Going around"; }
             else
             {

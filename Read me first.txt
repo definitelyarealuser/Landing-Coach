@@ -36,12 +36,14 @@ Vert speed: minus means going down.
 Big red arrow: go around. Full throttle, then climb.
 Ignore, under the arrow: brings the sliders back and stops go-around calls for
 this approach only. The next approach starts fresh.
-Eye: look outside, ahead down the runway.
+Eye: look outside, ahead down the runway. The Cessna 172 shows words instead.
 Height is feet above the runway. The altimeter in the cockpit shows feet above
 sea level, so those two numbers won't match.
 
 THROTTLE AND NOSE STEPS (Cessna 172 only for now)
 The boxes above the sliders say what to do. White means do it. Gray means leave it.
+"Throttle good" means the throttle is set right, even if a slider is still amber.
+Leave it alone and let the airplane catch up.
 "Throttle up 15%" counts down as you push the throttle in, and "Nose up 2°" counts
 down as the nose comes up. Then it waits a few seconds for the airplane to react.
 The amounts are a close estimate, not a handbook figure. It corrects itself.
