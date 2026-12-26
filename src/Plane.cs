@@ -12,7 +12,7 @@ namespace LandingCoach
         public double NearMiles, Range = 8, FlareHeight, FarTolerance, SlowRoll, ClimbSpeed;
         public bool Jet;
         public string Look, Touch, Flare, GoText, ClimbText;
-        public bool NoseKnown = true, Smooth;
+        public bool NoseKnown = true, Smooth, HasSteps;
 
         // Final landing speed target, and the lowest speed before it turns red.
         public abstract double Final(Flight f);
@@ -44,9 +44,9 @@ namespace LandingCoach
     {
         public Cessna172()
         {
-            Name = "Cessna 172";
-            Touch = "Hold the nose up, stay centered, brake gently."; Flare = "Power to idle. Raise the nose slowly and hold it off.";
-            GoText = "Go around. Full power, then climb."; ClimbText = "Good climb. Raise the flaps one step at a time.";
+            Name = "Cessna 172"; HasSteps = true;
+            Touch = "Hold the nose up, stay centered, brake gently."; Flare = "Throttle all the way down. Raise the nose slowly and hold it off.";
+            GoText = "Go around. Full throttle, then climb."; ClimbText = "Good climb. Raise the flaps one step at a time.";
             Look = "Eyes outside. Look ahead down the runway, not at the nose.";      // AFH ch. 9: 10 to 15 degrees down, not too close, not too far
             DecideHeight = Rules.DecideHeight; GoAroundHeight = Rules.GoAroundHeight; LastChance = Rules.LastChance;
             GoAroundFast = Rules.GoAroundFast; GoAroundSlow = Rules.GoAroundSlow; GoAroundOff = Rules.GoAroundOff;
@@ -82,8 +82,8 @@ namespace LandingCoach
         public Boeing737()
         {
             Name = "737 MAX"; Jet = Smooth = true;
-            Touch = "Lower the nose gently, reverse power, then brake."; Flare = "Raise the nose 2 or 3 degrees. Power to idle.";
-            GoText = "Go around. Go-around power, nose up 15 degrees."; ClimbText = "Good climb. Flaps 15, then gear up.";
+            Touch = "Lower the nose gently, reverse power, then brake."; Flare = "Raise the nose 2 or 3 degrees. Throttle to idle.";
+            GoText = "Go around. Throttle up, nose up 15 degrees."; ClimbText = "Good climb. Flaps 15, then gear up.";
             Look = "Eyes outside. Look at the far end of the runway.";      // Boeing 737 training manual
             DecideHeight = 500;             // FAA AFH ch. 16: judged at 500 feet, go around if not steady
             GoAroundHeight = 500; LastChance = 500;

@@ -106,8 +106,8 @@ namespace LandingCoach
             Smooth = true;
             bool tail = f.TailDragger, folds = f.GearRetracts;
             Touch = Jet ? "Lower the nose gently, reverse power if you have it, then brake." : tail ? "Keep it straight, hold the stick back, brake gently." : "Hold the nose up, stay centered, brake gently.";
-            Flare = Jet ? "Raise the nose a little. Power to idle." : "Power to idle. Raise the nose slowly and hold it off.";
-            GoText = Jet ? "Go around. Go-around power, raise the nose, climb." : "Go around. Full power, then climb.";
+            Flare = Jet ? "Raise the nose a little. Throttle to idle." : "Throttle to idle. Raise the nose slowly and hold it off.";
+            GoText = Jet ? "Go around. Throttle up, raise the nose, climb." : "Go around. Full throttle, then climb.";
             ClimbText = Jet ? "Good climb. Flaps up one step, then gear up." : folds ? "Good climb. Gear up, then flaps up one step at a time." : "Good climb. Raise the flaps one step at a time.";
         }
 

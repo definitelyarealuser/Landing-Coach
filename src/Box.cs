@@ -56,7 +56,8 @@ namespace LandingCoach
 
     public class Box : Form
     {
-        const float W = 310, TallH = 392, ShortH = 108, CueH = 68;
+        const float W = 310, TallH = 392, ShortH = 108, CueH = 68, StepH = 112;
+        bool steps = true;                          // right-click option: show the throttle and nose steps
         bool words;                                 // right-click option: show the instruction line
         readonly double[] pos = new double[5];
         readonly SimLink sim = new SimLink();
@@ -116,6 +117,9 @@ namespace LandingCoach
             ToolStripMenuItem wi = new ToolStripMenuItem("Show instructions"); wi.Checked = words;
             wi.Click += delegate { words = !words; wi.Checked = words; Fit(); Invalidate(); SaveSettings(); };
             menu.Items.Add(wi);
+            ToolStripMenuItem st = new ToolStripMenuItem("Show throttle and nose steps (Cessna 172)"); st.Checked = steps;
+            st.Click += delegate { steps = !steps; st.Checked = steps; Fit(); Invalidate(); SaveSettings(); };
+            menu.Items.Add(st);
             updater = new Updater(dir);
             updateItem = new ToolStripMenuItem("Check for updates (this is version " + Updater.Version + ")"); updateItem.Click += delegate { UpdateClick(); };
             menu.Items.Add(updateItem);
@@ -235,16 +239,19 @@ namespace LandingCoach
                 // Big when the box is idle. In the header when it's coaching, so it never covers the sliders.
                 if (v.Kind == "message" && v.Level == 0) { v.Left = "Landing coach"; v.Cue = news; } else { v.Left = news; v.Right = ""; }
             }
-            view = v; bool want = v.Kind == "sliders" || v.Kind == "goaround";
-            if (want != tall) { tall = want; Fit(); }
+            float was = High; view = v; tall = v.Kind == "sliders" || v.Kind == "goaround";
+            if (was != High) Fit();
             bool lit = v.Level > 0; foreach (Tile t in v.Tiles) if (t.Level > 0) lit = true;
             double o = lit ? 1.0 : 0.82;        // see-through when nothing needs you
             if (Math.Abs(Opacity - o) > 0.01) Opacity = o;
             Invalidate();
         }
 
-        float High { get { return tall ? TallH + (words ? CueH : 0) : ShortH; } }
-        void Fit() { ClientSize = new Size((int)Math.Round(W * scale), (int)Math.Round(High * scale)); }
+        float High { get { return tall ? TallH + (Panel ? StepH : words ? CueH : 0) : ShortH; } }
+        bool Panel { get { return steps && tall && view.Steps != null; } }
+        void Fit() { ClientSize = new Size((int)Math.Round(W * scale), (int)Math.Round(High * scale)); if (IsHandleCreated && mode == 0) KeepOnScreen(); }
+        // The box grows when the steps appear. Slide it up if that would push it off the bottom.
+        void KeepOnScreen() { Rectangle a = Screen.FromControl(this).Bounds; if (Bottom > a.Bottom && Height <= a.Height) Top = a.Bottom - Height; }
 
         // Slides the markers smoothly to their new spots.
         void Glide()
@@ -299,6 +306,20 @@ namespace LandingCoach
                 g.DrawLine(p, x, y + r, x, y - r * 0.9f);
                 g.DrawLines(p, new PointF[] { new PointF(x - r * 0.75f, y - r * 0.2f), new PointF(x, y - r), new PointF(x + r * 0.75f, y - r * 0.2f) });
             }
+        }
+
+        // One step: white means do it, gray means leave it alone.
+        static void Step(Graphics g, int way, string text, float x, float y)
+        {
+            Color ink = way != 0 ? Hex("191919") : Hex("B3B3B3"); float cx = x + 70, cy = y + 24;
+            Block(g, way != 0 ? Color.White : Fill[0], x, y, 140, 70, 8);
+            using (Pen p = Round(ink, 5))
+            {
+                way = Math.Sign(way);
+                if (way == 0) g.DrawLine(p, cx - 10, cy, cx + 10, cy);
+                else { g.DrawLine(p, cx, cy - 13, cx, cy + 13); g.DrawLines(p, new PointF[] { new PointF(cx - 10, cy - way * 3), new PointF(cx, cy - way * 13), new PointF(cx + 10, cy - way * 3) }); }
+            }
+            Words(g, text, 14, way != 0, ink, x, y + 44, 140, 22, StringAlignment.Center, false);
         }
 
         // Eyes outside.
@@ -368,7 +389,15 @@ namespace LandingCoach
             if (Offer) { Block(g, Hex("185FA5"), 226, 8, 70, 21, 6); Words(g, "Update", 13, true, Color.White, 226, 8, 70, 21, StringAlignment.Center, false); }
             else Words(g, v.Right, 13, false, Hex("D1D1D1"), 160, 9, 136, 20, StringAlignment.Far, false);
             float top = 32;
-            if (v.Kind == "message" || (words && tall) || (words && v.Kind != "sliders"))
+            if (Panel && v.Kind == "sliders")
+            {
+                Step(g, v.Steps.Throttle, v.Steps.ThrottleText, 12, top); Step(g, v.Steps.Nose, v.Steps.NoseText, 158, top);
+                bool go = v.Steps.Turn != 0;
+                Block(g, go ? Color.White : Fill[0], 12, top + 76, 286, 30, 8);
+                Words(g, v.Steps.TurnText, 15, go, go ? Hex("191919") : Hex("B3B3B3"), 12, top + 76, 286, 30, StringAlignment.Center, false);
+                top += StepH;
+            }
+            else if (v.Kind == "message" || (words && tall && !Panel) || (words && v.Kind != "sliders" && !tall))
             {
                 Block(g, Fill[v.Level], 12, top, 286, 62, 8);
                 Words(g, v.Cue, 16, true, Ink[v.Level], 23, top + 2, 266, 58, StringAlignment.Near, true);
@@ -404,7 +433,7 @@ namespace LandingCoach
         protected override void OnMouseUp(MouseEventArgs e) { mode = 0; SaveSettings(); }
 
         string SettingsFile { get { return Path.Combine(dir, "settings.txt"); } }
-        void SaveSettings() { try { File.WriteAllText(SettingsFile, string.Format(CultureInfo.InvariantCulture, "{0} {1} {2:0.000} {3}", Left, Top, scale, words ? 1 : 0)); } catch (Exception) { } }
+        void SaveSettings() { try { File.WriteAllText(SettingsFile, string.Format(CultureInfo.InvariantCulture, "{0} {1} {2:0.000} {3} {4}", Left, Top, scale, words ? 1 : 0, steps ? 1 : 0)); } catch (Exception) { } }
         void LoadSettings()
         {
             try
@@ -414,6 +443,7 @@ namespace LandingCoach
                 foreach (Screen s in Screen.AllScreens) if (s.WorkingArea.Contains(new Point(q.X + 40, q.Y + 20))) Location = q;
                 scale = Math.Max(0.7f, Math.Min(4f, float.Parse(p[2], CultureInfo.InvariantCulture)));
                 words = p.Length > 3 && p[3].Trim() == "1";
+                steps = p.Length < 5 || p[4].Trim() != "0";
             }
             catch (Exception) { }
         }

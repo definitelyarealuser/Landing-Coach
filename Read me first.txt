@@ -33,12 +33,20 @@ Top number: you. Boxed number: the target.
 Amber means fix this soon. Red means act now.
 Runway line: marker on the left means you're left of the runway.
 Vert speed: minus means going down.
-Big red arrow: go around. Full power, then climb.
+Big red arrow: go around. Full throttle, then climb.
 Ignore, under the arrow: brings the sliders back and stops go-around calls for
 this approach only. The next approach starts fresh.
 Eye: look outside, ahead down the runway.
 Height is feet above the runway. The altimeter in the cockpit shows feet above
 sea level, so those two numbers won't match.
+
+THROTTLE AND NOSE STEPS (Cessna 172 only for now)
+The boxes above the sliders say what to do. White means do it. Gray means leave it.
+"Throttle up 15%" counts down as you push the throttle in, and "Nose up 2°" counts
+down as the nose comes up. Then it waits a few seconds for the airplane to react.
+The amounts are a close estimate, not a handbook figure. It corrects itself.
+It doesn't know about trim, rudder, wind or when to lower the flaps.
+To hide the steps, right-click the box and untick them.
 
 UPDATES
 When a new version is out, a blue Update button appears in the box between
@@ -68,6 +76,8 @@ GOOD TO KNOW
 - For the sim only. Not for real flying.
 
 WHERE THINGS COME FROM
+Steps: FAA Airplane Flying Handbook, chapter 4 (energy management), with throttle
+amounts measured from a recorded landing in the sim's Cessna 172.
 Cessna: Cessna 172S handbook, then FAA Airplane Flying Handbook, chapters 8 and 9.
 737: Boeing data, FAA Airplane Flying Handbook, chapter 16, and the FAA aircraft
 database. The 737 is new and still being tuned.

@@ -13,7 +13,7 @@ namespace LandingCoach
 {
     public class Updater
     {
-        public const int Version = 14;
+        public const int Version = 15;
         public string From = "https://raw.githubusercontent.com/definitelyarealuser/Landing-Coach/main/";
         // Same files, different GitHub servers. Used when the first address is down.
         public string Backup = "https://api.github.com/repos/definitelyarealuser/Landing-Coach/contents/";
