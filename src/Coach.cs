@@ -369,9 +369,9 @@ namespace LandingCoach
             else
             {
                 v.Tiles.Add(new Tile("Nose", Deg(f.PitchUp), plane.NoseKnown ? Deg(pT) : "", lv5[3], plane.NoseKnown ? at[3] : f.PitchUp / 4));
-                v.Tiles.Add(new Tile("Speed", N(f.Ias), (plane.Estimated(f) ? "~" : "") + N(sT), lv5[0], at[0]));
-                v.Tiles.Add(new Tile("Height", N(R(h, 10)), N(R(hT, 10)), lv5[1], at[1]));
                 v.Tiles.Add(new Tile("Vert speed", Signed(R(-sink, 10)), Signed(R(-need, 10)), lv5[2], at[2]));
+                v.Tiles.Add(new Tile("Height", N(R(h, 10)), N(R(hT, 10)), lv5[1], at[1]));
+                v.Tiles.Add(new Tile("Speed", N(f.Ias), (plane.Estimated(f) ? "~" : "") + N(sT), lv5[0], at[0]));
                 v.Tiles.Add(new Tile("Runway line", Side(side), "0", lv5[4], at[4]));
             }
             // Give each message time to be read, unless something more urgent comes up.

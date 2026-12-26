@@ -83,7 +83,7 @@ namespace LandingCoach
         {
             if (total > 10)
             {
-                string[] names = { "nose", "speed", "height", "vertical speed", "runway line" };
+                string[] names = { "nose", "vertical speed", "height", "speed", "runway line" };
                 // One slider lit while the rest are happy points at a bad target. Several lit is just the flying.
                 for (int i = 0; i < 5; i++)
                 {
