@@ -27,8 +27,8 @@ namespace LandingCoach
 
 
         public int Throttle, Nose, Turn;                // percent, degrees, degrees. Plus is up or right. 0: leave it alone
-        public bool Autopilot;
-        double thGoal, noGoal, trGoal, rate, off, at, speedWas, sinkNow, pitch; bool thOn, noOn, trOn, primed; double quick, fadeFor; bool wasSlow; double since, trSince, litFor;
+        public bool Autopilot, NoLine;                  // NoLine: the runway line is only an estimate here
+        double thGoal, noGoal, trGoal, rate, off, at, speedWas, sinkNow, pitch; bool thOn, noOn, trOn, primed; double quick, fadeFor; bool wasSlow; double sinkWas, since, trSince, litFor;
 
         public void Clear() { Throttle = Nose = Turn = 0; primed = thOn = noOn = trOn = false; since = trSince = 99; litFor = 0; }
 
@@ -46,9 +46,9 @@ namespace LandingCoach
         // speedOff: knots over target. speedAt, heightAt, sinkAt: 1 is the edge of the slot. sinkOver: feet a minute more than needed.
         // dialsLit: height, vertical speed or speed is amber or red. lineLit: so is the runway line. Gray dials mean gray steps, always.
         // side: feet right of the line. track: degrees right of the runway's direction.
-        public void Update(double dt, double knots, double speedOff, double speedAt, double heightAt, double sinkOver, double throttle, double nose, double side, double track, double lineTol, bool tooSlow, bool autopilot, bool dialsLit, bool lineLit)
+        public void Update(double dt, double knots, double speedOff, double speedAt, double heightAt, double sinkOver, double throttle, double nose, double side, double track, double lineTol, bool tooSlow, bool autopilot, bool dialsLit, bool lineLit, bool dropping = false)
         {
-            if (!primed) { off = speedWas = speedOff; at = speedAt; rate = 0; sinkNow = sinkOver; pitch = nose; quick = fadeFor = 0; primed = true; }
+            if (!primed) { off = speedWas = speedOff; at = speedAt; rate = 0; sinkNow = sinkWas = sinkOver; pitch = nose; quick = fadeFor = 0; primed = true; }
             if (dt <= 0) return;
             // Losing speed fast enough to be too slow in a few seconds? Then say so before the dial does.
             quick += ((speedOff - speedWas) / dt - quick) * Math.Min(1, dt / 1.5);
@@ -79,9 +79,11 @@ namespace LandingCoach
             bool lit = dialsLit || tooSlow || fading;
             // Far off and not on its way back: don't wait the full time.
             bool far = Math.Abs(heightAt) > 1 && heightAt * sinkNow < 0 && Math.Abs(sinkNow) > 200 * Big;
+            // Red and not getting better: never "good". Ask again right away. Red but recovering: give it a moment.
+            bool better = tooSlow ? quick > 0.3 : sinkNow < sinkWas - 10; sinkWas += (sinkNow - sinkWas) * Math.Min(1, dt / 1);
             litFor = lit ? litFor + dt : 0;
             if (!lit) { if (since > Least || !(thOn || noOn)) thOn = noOn = false; }
-            else if ((litFor >= Patience || tooSlow || fading) && (rising && !thOn || since > (thOn || noOn ? Again : tooSlow || fading ? 1.5 : far ? Wait * 0.4 : Wait)))
+            else if ((litFor >= Patience || tooSlow || fading || dropping) && (rising && !thOn || since > (thOn || noOn ? Again : (tooSlow || dropping) && !better ? 0.2 : tooSlow || fading || dropping ? 1.5 : far ? Wait * 0.4 : Wait)))
             {
                 thOn = Math.Abs(th) >= 4; noOn = Math.Abs(no) >= 0.8;
                 thGoal = Math.Max(0, Math.Min(100, throttle + th)); thUp = th > 0;
@@ -112,6 +114,6 @@ namespace LandingCoach
         static string By(int n) { return Math.Abs(n).ToString(CultureInfo.InvariantCulture); }
         public string ThrottleText { get { return Throttle > 0 ? "Throttle up " + By(Throttle) + "%" : Throttle < 0 ? "Throttle down " + By(Throttle) + "%" : "Throttle good"; } }
         public string NoseText { get { return Autopilot ? "Autopilot" : Nose > 0 ? "Nose up " + By(Nose) + "°" : Nose < 0 ? "Nose down " + By(Nose) + "°" : "Nose good"; } }
-        public string TurnText { get { return Turn > 0 ? "Turn right " + By(Turn) + "°" : Turn < 0 ? "Turn left " + By(Turn) + "°" : "No turn"; } }
+        public string TurnText { get { return NoLine ? "Line up by eye" : Turn > 0 ? "Turn right " + By(Turn) + "°" : Turn < 0 ? "Turn left " + By(Turn) + "°" : "No turn"; } }
     }
 }

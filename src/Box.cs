@@ -403,6 +403,7 @@ namespace LandingCoach
                 float ty = top + 262, ly = ty + 46, c = 155;
                 Block(g, Fill[L], 12, ty, 286, 84, 8);
                 Words(g, t.Label, 12, false, Ink[L], 22, ty + 6, 90, 26, StringAlignment.Near, false);
+                if (!aim) { Words(g, "Learned after you land here", 14, false, Ink[0], 22, ty + 36, 266, 26, StringAlignment.Center, false); return; }
                 Chip(g, t, 235, ty + 6, 55);
                 g.DrawLine(scaleLine, c - 126, ly, c + 126, ly); g.DrawLine(scaleLine, c - 125, ly - 7, c - 125, ly + 1); g.DrawLine(scaleLine, c + 125, ly - 7, c + 125, ly + 1);
                 g.FillRectangle(band, c - 30, ly - 3, 60, 6); g.DrawLine(notch, c, ly - 10, c, ly - 3);

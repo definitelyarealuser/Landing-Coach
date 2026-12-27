@@ -64,6 +64,10 @@ namespace LandingCoach
         public string Airport, Name;
         public double Lat, Lon, Elev, FarElev, Heading, Length;   // Lat/Lon is where landing may begin
         public double Aim { get { return Math.Min(Rules.AimPoint, Length / 4); } }
+        public bool Guess, LineKnown, Landed;                             // Guess: worked out from the airport's center, length and runway number
+        public bool RoughLine { get { return Guess && !LineKnown; } }
+        public bool RoughHeight { get { return Guess && double.IsNaN(Measured); } }
+        public RunwayEnd Other;
         public double Measured = double.NaN;                      // the sim's real ground height, from a touchdown here
         public double AimElev { get { return double.IsNaN(Measured) ? Elev + (FarElev - Elev) * Aim / Length : Measured; } }
     }
@@ -81,6 +85,7 @@ namespace LandingCoach
             foreach (string line in File.ReadAllLines(path))
             {
                 string[] p = line.Split('|');
+                if (p.Length == 8) { r.AddGuess(p); continue; }
                 if (p.Length < 12) continue;
                 double[] n = new double[9];
                 for (int i = 0; i < 9; i++) n[i] = double.Parse(p[i + 3], CultureInfo.InvariantCulture);
@@ -108,6 +113,63 @@ namespace LandingCoach
             l.Add(e); Count++; byName[ap + "|" + name] = e;
         }
 
+        // The exact ends of this runway aren't published. Place it on the airport's center, along its number's direction.
+        void AddGuess(string[] p)
+        {
+            double[] n = new double[5]; for (int i = 0; i < 5; i++) n[i] = double.Parse(p[i + 3], CultureInfo.InvariantCulture);
+            double la = n[0], lo = n[1], len = n[3], hd = n[4] * Math.PI / 180, c = Math.Cos(la * Math.PI / 180), half = len / 2 / 6076.12 / 60;
+            double y = half * Math.Cos(hd), x = half * Math.Sin(hd) / c;
+            Add(p[0], p[1], la - y, lo - x, la + y, lo + x, n[2], n[2], 0, len);
+            Add(p[0], p[2], la + y, lo + x, la - y, lo - x, n[2], n[2], 0, len);
+            RunwayEnd a = byName[p[0] + "|" + p[1]], b = byName[p[0] + "|" + p[2]]; a.Guess = b.Guess = true; a.Other = b; b.Other = a;
+        }
+
+        // ---- Real positions for estimated runways ----
+        // Your roll after touchdown runs along the real runway, so a line through it shows where the runway is and which way it points.
+        // points: latitude, longitude, from touchdown until slow. Returns true if the roll was long and straight enough to trust.
+        string linesFile;
+        public bool Learn(RunwayEnd e, List<double[]> points)
+        {
+            if (!e.RoughLine || points.Count < 8) return false;
+            double c = Math.Cos(e.Lat * Math.PI / 180), mx = 0, my = 0; int n = points.Count;
+            double[] xs = new double[n], ys = new double[n];
+            for (int i = 0; i < n; i++) { xs[i] = (points[i][1] - e.Lon) * 60 * c * 6076.12; ys[i] = (points[i][0] - e.Lat) * 60 * 6076.12; mx += xs[i] / n; my += ys[i] / n; }
+            double roll = Math.Sqrt(Math.Pow(xs[n - 1] - xs[0], 2) + Math.Pow(ys[n - 1] - ys[0], 2)); if (roll < 600) return false;
+            double xx = 0, xy = 0, yy = 0; for (int i = 0; i < n; i++) { double x = xs[i] - mx, y = ys[i] - my; xx += x * x; xy += x * y; yy += y * y; }
+            double hd = Math.PI / 2 - 0.5 * Math.Atan2(2 * xy, xx - yy), ux = Math.Sin(hd), uy = Math.Cos(hd);
+            if (ux * (xs[n - 1] - xs[0]) + uy * (ys[n - 1] - ys[0]) < 0) { ux = -ux; uy = -uy; }
+            double deg = (Math.Atan2(ux, uy) * 180 / Math.PI + 360) % 360, turn = ((deg - e.Heading + 540) % 360 + 360) % 360 - 180;
+            if (Math.Abs(turn) > 20) return false;
+            for (int i = 0; i < n; i++) if (Math.Abs((xs[i] - mx) * uy - (ys[i] - my) * ux) > 25) return false;
+            // Where the start of the runway is along that line. You touched down past it and slowed down before the far end.
+            double start = -(mx * ux + my * uy), first = (xs[0] - mx) * ux + (ys[0] - my) * uy, last = (xs[n - 1] - mx) * ux + (ys[n - 1] - my) * uy;
+            if (last > start + e.Length) start = last - e.Length;
+            if (first < start) start = first;
+            SetLine(e, e.Lat + (my + start * uy) / 6076.12 / 60, e.Lon + (mx + start * ux) / 6076.12 / 60 / c, deg);
+            SaveLines(); return true;
+        }
+        static void SetLine(RunwayEnd e, double la, double lo, double deg)
+        {
+            double h = deg * Math.PI / 180, l = e.Length / 6076.12 / 60; RunwayEnd o = e.Other;
+            e.Lat = la; e.Lon = lo; e.Heading = deg; o.Heading = (deg + 180) % 360;
+            o.Lat = la + l * Math.Cos(h); o.Lon = lo + l * Math.Sin(h) / Math.Cos(la * Math.PI / 180); e.LineKnown = o.LineKnown = true; e.Landed = true; o.Landed = false;
+        }
+        void SaveLines()
+        {
+            if (linesFile == null) return;
+            List<string> all = new List<string>(); foreach (KeyValuePair<string, RunwayEnd> k in byName) if (k.Value.Landed) all.Add(k.Key + "|" + k.Value.Lat.ToString("0.000000", CultureInfo.InvariantCulture) + "|" + k.Value.Lon.ToString("0.000000", CultureInfo.InvariantCulture) + "|" + k.Value.Heading.ToString("0.00", CultureInfo.InvariantCulture));
+            try { File.WriteAllLines(linesFile, all.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        void LoadLines()
+        {
+            if (!File.Exists(linesFile)) return;
+            foreach (string line in File.ReadAllLines(linesFile))
+            {
+                string[] p = line.Split('|'); RunwayEnd e; double a, b, d;
+                if (p.Length > 4 && byName.TryGetValue(p[0] + "|" + p[1], out e) && e.RoughLine && double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out a) && double.TryParse(p[3], NumberStyles.Float, CultureInfo.InvariantCulture, out b) && double.TryParse(p[4], NumberStyles.Float, CultureInfo.InvariantCulture, out d)) SetLine(e, a, b, d);
+            }
+        }
+
         // ---- Real runway heights ----
         // Many airports list one height for the whole field, which is wrong by 50 feet or more on a slope or hilltop.
         // The first touchdown on a runway shows its real height, so the next approach there aims at the right spot.
@@ -115,9 +177,10 @@ namespace LandingCoach
         readonly Dictionary<string, RunwayEnd> byName = new Dictionary<string, RunwayEnd>();
         public void UseHeights(string folder)
         {
-            heightsFile = Path.Combine(folder, "runway heights.txt");
+            heightsFile = Path.Combine(folder, "runway heights.txt"); linesFile = Path.Combine(folder, "runway positions.txt");
             try
             {
+                LoadLines();
                 if (File.Exists(heightsFile)) foreach (string line in File.ReadAllLines(heightsFile)) { string[] p = line.Split('|'); RunwayEnd e; double v; if (p.Length > 2 && byName.TryGetValue(p[0] + "|" + p[1], out e) && double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out v)) e.Measured = v; }
                 else if (Directory.Exists(Path.Combine(folder, "landings"))) { foreach (string f in Directory.GetFiles(Path.Combine(folder, "landings"), "*.csv")) FromRecording(f); SaveHeights(); }
             }
@@ -143,6 +206,7 @@ namespace LandingCoach
         public bool Measure(RunwayEnd e, double ground, double miles, double side)
         {
             double off = ground - e.AimElev;
+            if (e.RoughHeight) { if (Math.Abs(off) > 400) return false; e.Measured = Math.Round(ground); return true; }      // an estimated runway: any believable touchdown beats the guess
             if (Math.Abs(miles) > 0.3 || Math.Abs(side) > 100 || Math.Abs(off) < 8 || Math.Abs(off) > 200) return false;
             e.Measured = Math.Round(ground); return true;
         }
@@ -206,8 +270,8 @@ namespace LandingCoach
             double d, s; Place(f, e, out d, out s);
             double td = Math.Abs(Diff(f.Track, e.Heading)), an = Angle(d, s);
             double h = f.Alt - e.AimElev;
-            if (d < 0.3 || d > range || td > 35 || an > 12 || h < -50 || h > d * 510 + 800) return 1e9;
-            return an + td * 0.5 + d * 0.3;
+            if (d < 0.3 || d > range || td > 35 || an > (e.RoughLine ? 20 : 12) || h < (e.RoughHeight ? -250 : -50) || h > d * 510 + 800) return 1e9;
+            return an + td * 0.5 + d * 0.3 + (e.RoughLine ? 3 : 0);                          // a known runway wins over an estimated one next to it
         }
 
         void Reset()
@@ -234,7 +298,7 @@ namespace LandingCoach
         string Reason(Flight f, double kt, double sink, double hErr, double side, double hTol, double cTol, string notReady)
         {
             double slow = -kt / Math.Min(plane.GoAroundSlow, plane.Under(f)), fast = kt / plane.GoAroundFast, drop = sink / Rules.MaxSink;
-            double height = Math.Abs(hErr) / hTol / plane.GoAroundOff, line = Math.Abs(side) / cTol / plane.GoAroundOff, most = Math.Max(Math.Max(slow, fast), Math.Max(drop, Math.Max(height, line)));
+            double height = Rw.RoughHeight ? 0 : Math.Abs(hErr) / hTol / plane.GoAroundOff, line = Rw.RoughLine ? 0 : Math.Abs(side) / cTol / plane.GoAroundOff, most = Math.Max(Math.Max(slow, fast), Math.Max(drop, Math.Max(height, line)));
             if (notReady != null && most < 1.01) return notReady.Contains("gear") ? "Landing gear is up" : "Flaps not set to land";
             if (most == slow || most == fast) return kt < 0 ? "Speed too low" : "Speed too high";
             if (most == drop) return "Dropping too fast";
@@ -266,11 +330,33 @@ namespace LandingCoach
             if (near == null) return id + "no known runway nearby";
             Plane pl = Plane.For(f);
             id += pl.Name + ", landing speed " + N(pl.Final(f)) + " (" + pl.From(f) + ")";
-            return id + ", closest match " + near.Airport + " " + near.Name + ": " + nd.ToString("0.0", CultureInfo.InvariantCulture) + " miles out, " + N(ns) + " feet to the side, heading off by " + N(Diff(f.Track, near.Heading)) + " (gps track " + N(f.GpsTrack) + ", using " + N(f.Track) + ")"
+            return id + ", closest match " + near.Airport + " " + near.Name + (near.RoughLine ? " (estimated position)" : "") + ": " + nd.ToString("0.0", CultureInfo.InvariantCulture) + " miles out, " + N(ns) + " feet to the side, heading off by " + N(Diff(f.Track, near.Heading)) + " (gps track " + N(f.GpsTrack) + ", using " + N(f.Track) + ")"
                 + ", height " + N(f.Alt - near.AimElev) + " (path " + N(nd * 318.4) + "), climb " + N(f.Vs) + (Rw != null ? ", coaching" : ", not coaching");
         }
 
         View Plain(string cue) { View v = new View(); v.Cue = cue; return v; }
+
+        // Low, slow and going down with no known runway for miles: say so, and record it anyway.
+        bool unlisted, wrote; double lowFor;
+        bool Unlisted(Flight f, bool air, double dt)
+        {
+            if (!air)
+            {
+                if (slept) { wrote = false; sinceDown = 0; AddLog(f, 0, 0, 0, 0, 0, 0, "touchdown", true); }
+                else if (rows > 0) { sinceDown += dt; AddLog(f, 0, 0, 0, 0, 0, 0, "on the ground", false); }
+                if (rows > 0 && (sinceDown > 20 || f.Gs < plane.SlowRoll)) { if (!wrote) WriteLanding("landed"); wrote = true; log.Length = 0; rows = 0; file = ""; unlisted = false; }
+                return unlisted;
+            }
+            if (f.RadioHeight <= 0 || f.RadioHeight > 1500 || vs > 500) { if (rows > 0) { log.Length = 0; rows = 0; file = ""; } unlisted = false; lowFor = 0; return false; }
+            AddLog(f, 0, 0, f.RadioHeight, 0, 0, 0, "no runway in the list", false);
+            lowFor = f.RadioHeight < 700 && vs < -150 && f.Ias < plane.Final(f) + 30 ? lowFor + dt : Math.Max(0, lowFor - dt);
+            if (lowFor > 3 && !unlisted)
+            {
+                unlisted = true;
+                foreach (RunwayEnd e in runways.Near(f.Lat, f.Lon)) { double d, s; Place(f, e, out d, out s); if (Math.Sqrt(d * d + s * s / 6076.12 / 6076.12) < 3) { unlisted = false; lowFor = 0; break; } }
+            }
+            return unlisted;
+        }
 
         void Find(Flight f)
         {
@@ -306,7 +392,7 @@ namespace LandingCoach
             vs += (f.Vs - vs) * Math.Min(1, dt / 0.8);
             bool air = !f.OnGround;
             bool touched = wasAir && !air; wasAir = air;
-            slept = touched && Rw == null && airborne > 20; airborne = air ? airborne + dt : 0;
+            bool wasFlying = touched && airborne > 20; slept = wasFlying && Rw == null; airborne = air ? airborne + dt : 0;
 
             Plane now = Plane.For(f);
             if (now != plane) { if (Rw != null) Reset(); plane = now; }
@@ -318,10 +404,10 @@ namespace LandingCoach
             if (Rw != null)
             {
                 Place(f, Rw, out d, out side); h = f.Alt - f.CgHeight - Rw.AimElev;
-                bool past = d < -Rw.Length / 6076.12 - 0.2;
+                bool rough = Rw.RoughLine, past = d < -Rw.Length / 6076.12 - (rough ? 0.5 : 0.2);
                 bool turned = Math.Abs(Diff(f.Track, Rw.Heading)) > 60 && air;
-                bool wide = d > 0.5 && Angle(d, side) > 20;
-                bool offRunway = air && d < 0.1 && Math.Abs(side) > 800;
+                bool wide = d > 0.5 && Angle(d, side) > (rough ? 40 : 20);
+                bool offRunway = air && d < 0.1 && Math.Abs(side) > (rough ? 3000 : 800);
                 if (past || turned || wide || offRunway || (climbing && h > 700)) Reset();
             }
             if (air && !goAround && vs < 400 && t >= searchAt && (Rw == null || h > decide))
@@ -330,11 +416,12 @@ namespace LandingCoach
                 if (Rw != null) { Place(f, Rw, out d, out side); h = f.Alt - f.CgHeight - Rw.AimElev; }
             }
             if (slept) trace.Single("landed at " + f.Lat.ToString("0.0000", CultureInfo.InvariantCulture) + ", " + f.Lon.ToString("0.0000", CultureInfo.InvariantCulture) + " heading " + N(f.Track) + " without waking up. Runway may be missing from the list");
+            if (Rw == null && Unlisted(f, air, dt)) return Plain("This runway isn't in my list, so I can't coach it.");
             if (Rw == null) return Plain(air ? "Line up with a runway to start coaching." : "Ready. Coaching starts when you line up to land.");
 
             if (touched)
             {
-                sinceDown = 0;
+                sinceDown = 0; roll.Clear(); rollAt = 0;
                 landed = true;
                 trace.Touchdown(t, h, side, Math.Abs(vs), Diff(f.Track, Rw.Heading));
                 messageText = "Down at " + N(R(Math.Abs(vs), 10)) + " feet/min. " + plane.Touch;
@@ -345,7 +432,8 @@ namespace LandingCoach
             if (landed)
             {
                 double before = sinceDown; sinceDown += dt; if (before < 3 && sinceDown >= 3) WriteLanding("landed");
-                if (f.Gs < plane.SlowRoll) { SaveLog("landed"); string m = messageText; Reset(); message = 15; messageText = m.Split('.')[0] + ". Nice, you're down."; View nd = Plain(messageText); nd.Kind = "landed"; return nd; }
+                if (Rw.RoughLine && !air && sinceDown >= rollAt && f.Gs >= plane.SlowRoll) { rollAt = sinceDown + 0.25; roll.Add(new double[] { f.Lat, f.Lon }); }
+                if (f.Gs < plane.SlowRoll) { if (logDir != null) runways.Learn(Rw, roll); SaveLog("landed"); string m = messageText; Reset(); message = 15; messageText = m.Split('.')[0] + ". Nice, you're down."; View nd = Plain(messageText); nd.Kind = "landed"; return nd; }
                 View lv = Plain(messageText); lv.Kind = "landed"; lv.Left = Name(); if (plane.HasSteps) lv.Short = "Nose up. Stay straight.\nBrake gently."; return lv;
             }
 
@@ -363,9 +451,10 @@ namespace LandingCoach
             need = Math.Max(0, Math.Min(Rules.MaxSink, need));
 
             // ---- How far off ----
-            double hErr = h - hT, hTol = Math.Max(25, plane.PathTolerance * d), sErr = f.Ias - sT;
+            double hErr = h - hT, hTol = Math.Max(25, plane.PathTolerance * d) + (Rw.RoughHeight ? 50 : 0), sErr = f.Ias - sT;
             double pT = plane.Nose(f, sErr);
-            double cTol = Math.Max(40, plane.LineTolerance * d);
+            // A runway learned from one landing can point a degree or two off, so it gets a wider band far out.
+            double cTol = Rw.Guess ? Math.Max(60, (plane.LineTolerance + 100) * d) : Math.Max(40, plane.LineTolerance * d);
             bool near = d < plane.NearMiles;
             double sBig = Math.Max(raw, sT), sLow = Math.Min(raw, sT);     // the target steps by 5, so give the benefit of the doubt
             if (Math.Abs(hErr) <= hTol) established = true;
@@ -377,14 +466,14 @@ namespace LandingCoach
             int[] lv5 = new int[5];
             double under = plane.Under(f) * (near ? 1 : 2), over = near ? plane.Over(d) : plane.FarTolerance, vTol = plane.SinkTolerance;
             // With steps on, the vertical speed target brings you back to the path in about 20 seconds, so it and the steps agree.
-            if (plane.HasSteps) need = Math.Max(0, Math.Min(Rules.MaxSink, onPath + Steps.Correction(h - hT, Math.Max(25, plane.PathTolerance * d))));
+            if (plane.HasSteps || Rw.RoughHeight) need = Math.Max(0, Math.Min(Rules.MaxSink, onPath + Steps.Correction(h - hT, hTol)));
             if (joining) need = 0;
             double[] at = new double[5];
             at[0] = sErr > 0 ? Math.Max(0, f.Ias - sBig) / over : -Math.Max(0, sLow - f.Ias) / under;
             at[1] = hErr / hTol;
             at[2] = (need - sink) / vTol;
             at[3] = plane.NoseKnown ? (f.PitchUp - pT) / plane.NoseTolerance : 0;                       // wide on purpose until tuned from real landings
-            at[4] = side / cTol;
+            at[4] = Rw.RoughLine ? 0 : side / cTol;
             for (int i = 0; i < 5; i++) lv5[i] = Math.Abs(at[i]) > 1 ? 1 : 0;
             if (f.Stall || f.Ias < plane.Floor(f)) { lv5[0] = 2; at[0] = Math.Min(at[0], -1.2); }
             if (sink > Rules.MaxSink && h < 1000) { lv5[2] = 2; at[2] = Math.Min(at[2], -1.6); }
@@ -395,33 +484,37 @@ namespace LandingCoach
             helping = !joining && (sink < need ? hErr < 0 : hErr > hTol * 0.3);
 
             // ---- Last few seconds ----
-            if (h < 50 && !climbing) goAround = false;        // too late to be reading a box
-            if (h < Rules.EyesOutHeight && !goAround)
+            // On an estimated height, the plane's own height above the ground decides when to look outside.
+            double close = Rw.RoughHeight && f.RadioHeight > 0 ? (h < 300 ? f.RadioHeight - f.CgHeight : Math.Max(h, 101)) : h;
+            if (close < 50 && !climbing) goAround = false;        // too late to be reading a box
+            if (close < Rules.EyesOutHeight && !goAround)
             {
                 AddLog(f, d, side, h, hT, sT, need, "eyes outside", false);
-                View e = Plain(h > plane.FlareHeight ? plane.Look : plane.Flare);
-                if (f.Stall && h > plane.FlareHeight) { e.Cue = "Slow! Nose down, throttle up."; e.Level = 2; }
-                e.Kind = e.Level > 0 ? "message" : "eyes"; e.Left = Name(); if (plane.HasSteps) e.Short = h > plane.FlareHeight ? (f.Ias > plane.Final(f) + 5 ? "Look down the runway" : "Hold throttle.\nLook down the runway.") : "Throttle to zero.\nNose up slowly."; return e;
+                View e = Plain(close > plane.FlareHeight ? plane.Look : plane.Flare);
+                if (f.Stall && close > plane.FlareHeight) { e.Cue = "Slow! Nose down, throttle up."; e.Level = 2; }
+                e.Kind = e.Level > 0 ? "message" : "eyes"; e.Left = Name(); if (plane.HasSteps) e.Short = close > plane.FlareHeight ? (f.Ias > plane.Final(f) + 5 ? "Look down the runway" : "Hold throttle.\nLook down the runway.") : "Throttle to zero.\nNose up slowly."; return e;
             }
 
             // ---- Go around ----
             // How bad it is: 1 or more means go-around territory. While it's shrinking, you still have time.
             // Whole knots, like the box shows: 60 against a target of 65 is still inside "5 under".
             double kt = Math.Round(f.Ias) - sT;
+            // An estimated height or runway line never calls a go-around.
+            double heightOff = Rw.RoughHeight ? 0 : Math.Abs(hErr) / hTol, lineOff = Rw.RoughLine ? 0 : Math.Abs(side) / cTol;
             double worst = Math.Max(Math.Max((kt - 0.5) / plane.GoAroundFast, -(kt + 0.5) / Math.Min(plane.GoAroundSlow, plane.Under(f))),
-                Math.Max(sink / Rules.MaxSink, Math.Max(Math.Abs(hErr) / hTol, Math.Abs(side) / cTol) / plane.GoAroundOff));
+                Math.Max(sink / Rules.MaxSink, Math.Max(heightOff, lineOff) / plane.GoAroundOff));
             string notReady = plane.NotReady(f, h);
             if (notReady != null) worst = Math.Max(worst, 1.01);
             double gate = Math.Max(plane.GoAroundHeight, plane.Jet ? decide : 0);
             // The trend uses the exact speed. Whole knots would jump.
-            double exact = notReady != null ? worst : Math.Max(Math.Max((f.Ias - sT) / plane.GoAroundFast, (sT - f.Ias) / Math.Min(plane.GoAroundSlow, plane.Under(f))), Math.Max(sink / Rules.MaxSink, Math.Max(Math.Abs(hErr) / hTol, Math.Abs(side) / cTol) / plane.GoAroundOff));
+            double exact = notReady != null ? worst : Math.Max(Math.Max((f.Ias - sT) / plane.GoAroundFast, (sT - f.Ias) / Math.Min(plane.GoAroundSlow, plane.Under(f))), Math.Max(sink / Rules.MaxSink, Math.Max(heightOff, lineOff) / plane.GoAroundOff));
             if (exactSoft < 0 || Math.Abs(exact - exactSoft) > 1) exactSoft = lastWorst = exact;
             exactSoft += (exact - exactSoft) * Math.Min(1, dt / 0.5);
             double change = dt > 0 ? Math.Max(-1, Math.Min(1, (exactSoft - lastWorst) / dt)) : 0; lastWorst = exactSoft;
             trend += (change - trend) * Math.Min(1, dt / 0.7);
             // Getting better buys time. Lower down it only stops the clock, and only for a small error that's clearly closing.
             bool early = h > (plane.Jet ? gate : plane.LastChance), improving = early ? trend < -0.04 : !plane.Jet && worst < 1.5 && trend < -0.1;
-            outFor = h >= gate || h < 50 || worst < 1 ? 0 : outFor + dt;
+            outFor = h >= gate || close < 50 || worst < 1 ? 0 : outFor + dt;
             if (outFor == 0) badFor = 0;
             else if (improving && (plane.Jet || worst > 1.5 || outFor < 8)) badFor = early ? Math.Max(0, badFor - dt) : badFor;
             else badFor += dt * (worst > 1.5 || f.Stall ? 3 : plane.Jet ? 1 : 0.6);                      // small error: about 5 seconds. Big one: about 1
@@ -444,19 +537,19 @@ namespace LandingCoach
             else if (plane.HasSteps)
             {
                 double off = raw == low ? f.Ias - raw : sErr > 0 ? Math.Max(0, f.Ias - sBig) : -Math.Max(0, sLow - f.Ias);
-                steps.Update(dt, gs, off, sErr > 0 ? sErr / over : sErr / under, joining ? 0 : at[1], sink - need, f.Throttle, f.PitchUp, side, Diff(f.Track, Rw.Heading), cTol, f.Stall || lv5[0] > 1 && sErr < 0, f.Autopilot, lv5[0] + lv5[1] + lv5[2] > 0, lv5[4] > 0);
+                steps.Update(dt, gs, off, sErr > 0 ? sErr / over : sErr / under, joining ? 0 : at[1], sink - need, f.Throttle, f.PitchUp, Rw.RoughLine ? 0 : side, Rw.RoughLine ? 0 : Diff(f.Track, Rw.Heading), cTol, f.Stall || lv5[0] > 1 && sErr < 0, f.Autopilot, lv5[0] + lv5[1] + lv5[2] > 0, lv5[4] > 0, lv5[2] > 1);
                 v.Steps = steps;
             }
-            if (plane.HasSteps) v.Steps = steps;
+            if (plane.HasSteps) v.Steps = steps; steps.NoLine = Rw.RoughLine;
             v.Short = climbing ? (plane.HasSteps ? v.Cue : null) : goAround ? reason : null;
             if (climbing) { v.Right = "Going around"; }
             else
             {
                 v.Tiles.Add(new Tile("Nose", Deg(f.PitchUp), plane.NoseKnown ? Deg(pT) : "", now5[3], plane.NoseKnown ? at[3] : f.PitchUp / 4));
                 v.Tiles.Add(new Tile("Vert speed", Signed(R(-sink, 10)), Signed(R(-need, 10)), now5[2], at[2]));
-                v.Tiles.Add(new Tile("Height", N(R(h, 10)), N(R(hT, 10)), now5[1], at[1]));
+                v.Tiles.Add(new Tile("Height", N(R(h, 10)), (Rw.RoughHeight ? "~" : "") + N(R(hT, 10)), now5[1], at[1]));
                 v.Tiles.Add(new Tile("Speed", N(f.Ias), (plane.Estimated(f) ? "~" : "") + N(sT), now5[0], at[0]));
-                v.Tiles.Add(new Tile("Runway line", Side(side), "0", now5[4], at[4]));
+                v.Tiles.Add(Rw.RoughLine ? new Tile("Runway line", "", "", 0, 0) : new Tile("Runway line", Side(side), "0", now5[4], at[4]));
             }
             // Give each message time to be read, unless something more urgent comes up.
             if (v.Cue != heldCue)
@@ -470,7 +563,7 @@ namespace LandingCoach
             return v;
         }
 
-        string Name() { return Rw.Airport + " runway " + Rw.Name; }
+        string Name() { return Rw == null ? "unlisted airport" : Rw.Airport + " runway " + Rw.Name; }
         static string Side(double s) { double a = R(Math.Abs(s), 10); return a == 0 ? "0" : N(a) + (s < 0 ? " L" : " R"); }
         static string Signed(double v) { return v == 0 ? "0" : (v > 0 ? "+" : "-") + N(Math.Abs(v)); }
         static string Deg(double p) { return Signed(Math.Round(p)) + "°"; }
@@ -536,16 +629,16 @@ namespace LandingCoach
         string f0 = "";
         readonly Steps steps = new Steps();
         // Written a few seconds after touchdown, and again, complete, when the approach is over.
-        string file = ""; double sinceDown;
+        string file = ""; double sinceDown, rollAt; readonly List<double[]> roll = new List<double[]>();
         void WriteLanding(string how)
         {
-            if (Rw == null || logDir == null || rows <= 40) return;
+            if (logDir == null || rows <= 40) return;
             try
             {
                 Directory.CreateDirectory(logDir);
                 if (file == "")
                 {
-                    string stem = DateTime.Now.ToString("yyyy-MM-dd_HHmmss") + "_" + (Rw.Airport + "_" + Rw.Name).Replace('/', '-'); file = stem + ".csv";
+                    string stem = DateTime.Now.ToString("yyyy-MM-dd_HHmmss") + "_" + (Rw == null ? "unlisted" : Rw.Airport + "_" + Rw.Name).Replace('/', '-'); file = stem + ".csv";
                     for (int i = 2; File.Exists(Path.Combine(logDir, file)); i++) file = stem + "_" + i + ".csv";
                 }
                 File.WriteAllText(Path.Combine(logDir, file), "# " + (plane == null ? "" : plane.Name + ", ") + f0 + ", " + Name() + ", " + how + "\r\n" + Columns + "\r\n" + log);
