@@ -174,7 +174,7 @@ namespace LandingCoach
         readonly Tracer trace;
         double pLat = 999, pLon, pAlt, frozen, airborne; bool slept, fixing, helping, ignoring; string setup; double plusSpeed, flapsFast; string heldCue = ""; int heldLevel; double heldAt;
         public RunwayEnd Rw;
-        double t, trend, lastWorst, searchAt, vs, badFor, climbFor, message, speedTarget;
+        double t, trend, exactSoft = -1, outFor, lastWorst, searchAt, vs, badFor, climbFor, message, speedTarget;
         bool primed, established, goAround, climbing, wasAir, landed;
         readonly double[] on = new double[5], off = new double[5];
         readonly int[] shown = new int[5];
@@ -214,7 +214,7 @@ namespace LandingCoach
         {
             SaveLog(landed ? "landed" : "left the approach");
             heldCue = ""; heldLevel = 0; fixing = ignoring = false;
-            steps.Clear(); Rw = null; established = goAround = climbing = landed = false; badFor = climbFor = 0; speedTarget = 0;
+            steps.Clear(); Rw = null; established = goAround = climbing = landed = false; badFor = climbFor = outFor = trend = 0; exactSoft = -1; speedTarget = 0;
             for (int i = 0; i < 5; i++) { on[i] = off[i] = 0; shown[i] = 0; }
         }
 
@@ -227,6 +227,19 @@ namespace LandingCoach
             else if (raw == 1 && shown[i] == 2) shown[i] = 1;
             else if (raw == 0 && off[i] >= 0.3) shown[i] = 0;
             return shown[i];
+        }
+
+        // What was furthest outside its limit when the call was made. It doesn't change while the call is up.
+        string reason = "";
+        string Reason(Flight f, double kt, double sink, double hErr, double side, double hTol, double cTol, string notReady)
+        {
+            double slow = -kt / Math.Min(plane.GoAroundSlow, plane.Under(f)), fast = kt / plane.GoAroundFast, drop = sink / Rules.MaxSink;
+            double height = Math.Abs(hErr) / hTol / plane.GoAroundOff, line = Math.Abs(side) / cTol / plane.GoAroundOff, most = Math.Max(Math.Max(slow, fast), Math.Max(drop, Math.Max(height, line)));
+            if (notReady != null && most < 1.01) return notReady.Contains("gear") ? "Landing gear is up" : "Flaps not set to land";
+            if (most == slow || most == fast) return kt < 0 ? "Speed too low" : "Speed too high";
+            if (most == drop) return "Dropping too fast";
+            if (most == height) return hErr > 0 ? "Too high to land" : "Too low to land";
+            return side > 0 ? "Too far right" : "Too far left";
         }
 
         // The pilot decided to continue. Quiet the go-around call for this approach only. The sliders keep coaching.
@@ -321,6 +334,7 @@ namespace LandingCoach
 
             if (touched)
             {
+                sinceDown = 0;
                 landed = true;
                 trace.Touchdown(t, h, side, Math.Abs(vs), Diff(f.Track, Rw.Heading));
                 messageText = "Down at " + N(R(Math.Abs(vs), 10)) + " feet/min. " + plane.Touch;
@@ -330,6 +344,7 @@ namespace LandingCoach
             if (landed && air && h > 50) landed = false;
             if (landed)
             {
+                double before = sinceDown; sinceDown += dt; if (before < 3 && sinceDown >= 3) WriteLanding("landed");
                 if (f.Gs < plane.SlowRoll) { SaveLog("landed"); string m = messageText; Reset(); message = 15; messageText = m.Split('.')[0] + ". Nice, you're down."; View nd = Plain(messageText); nd.Kind = "landed"; return nd; }
                 View lv = Plain(messageText); lv.Kind = "landed"; lv.Left = Name(); if (plane.HasSteps) lv.Short = "Nose up. Stay straight.\nBrake gently."; return lv;
             }
@@ -386,22 +401,31 @@ namespace LandingCoach
                 AddLog(f, d, side, h, hT, sT, need, "eyes outside", false);
                 View e = Plain(h > plane.FlareHeight ? plane.Look : plane.Flare);
                 if (f.Stall && h > plane.FlareHeight) { e.Cue = "Slow! Nose down, throttle up."; e.Level = 2; }
-                e.Kind = e.Level > 0 ? "message" : "eyes"; e.Left = Name(); if (plane.HasSteps) e.Short = h > plane.FlareHeight ? "Look down the runway" : "Throttle to zero.\nNose up slowly."; return e;
+                e.Kind = e.Level > 0 ? "message" : "eyes"; e.Left = Name(); if (plane.HasSteps) e.Short = h > plane.FlareHeight ? (f.Ias > plane.Final(f) + 5 ? "Look down the runway" : "Hold throttle.\nLook down the runway.") : "Throttle to zero.\nNose up slowly."; return e;
             }
 
             // ---- Go around ----
             // How bad it is: 1 or more means go-around territory. While it's shrinking, you still have time.
-            double worst = Math.Max(Math.Max(sErr / plane.GoAroundFast, -sErr / Math.Min(plane.GoAroundSlow, plane.Under(f))),
+            // Whole knots, like the box shows: 60 against a target of 65 is still inside "5 under".
+            double kt = Math.Round(f.Ias) - sT;
+            double worst = Math.Max(Math.Max((kt - 0.5) / plane.GoAroundFast, -(kt + 0.5) / Math.Min(plane.GoAroundSlow, plane.Under(f))),
                 Math.Max(sink / Rules.MaxSink, Math.Max(Math.Abs(hErr) / hTol, Math.Abs(side) / cTol) / plane.GoAroundOff));
             string notReady = plane.NotReady(f, h);
             if (notReady != null) worst = Math.Max(worst, 1.01);
             double gate = Math.Max(plane.GoAroundHeight, plane.Jet ? decide : 0);
-            double change = dt > 0 ? Math.Max(-1, Math.Min(1, (worst - lastWorst) / dt)) : 0; lastWorst = worst;
+            // The trend uses the exact speed. Whole knots would jump.
+            double exact = notReady != null ? worst : Math.Max(Math.Max((f.Ias - sT) / plane.GoAroundFast, (sT - f.Ias) / Math.Min(plane.GoAroundSlow, plane.Under(f))), Math.Max(sink / Rules.MaxSink, Math.Max(Math.Abs(hErr) / hTol, Math.Abs(side) / cTol) / plane.GoAroundOff));
+            if (exactSoft < 0 || Math.Abs(exact - exactSoft) > 1) exactSoft = lastWorst = exact;
+            exactSoft += (exact - exactSoft) * Math.Min(1, dt / 0.5);
+            double change = dt > 0 ? Math.Max(-1, Math.Min(1, (exactSoft - lastWorst) / dt)) : 0; lastWorst = exactSoft;
             trend += (change - trend) * Math.Min(1, dt / 0.7);
-            bool improving = trend < -0.04 && h > (plane.Jet ? gate : plane.LastChance);
-            if (h >= gate || h < 50 || worst < 1) badFor = 0;
-            else badFor = improving ? Math.Max(0, badFor - dt) : badFor + dt * (worst > 1.5 ? 3 : 1);    // really bad gets called sooner
-            if (badFor >= Rules.GoAroundDelay && !ignoring) goAround = true;
+            // Getting better buys time. Lower down it only stops the clock, and only for a small error that's clearly closing.
+            bool early = h > (plane.Jet ? gate : plane.LastChance), improving = early ? trend < -0.04 : !plane.Jet && worst < 1.5 && trend < -0.1;
+            outFor = h >= gate || h < 50 || worst < 1 ? 0 : outFor + dt;
+            if (outFor == 0) badFor = 0;
+            else if (improving && (plane.Jet || worst > 1.5 || outFor < 8)) badFor = early ? Math.Max(0, badFor - dt) : badFor;
+            else badFor += dt * (worst > 1.5 || f.Stall ? 3 : plane.Jet ? 1 : 0.6);                      // small error: about 5 seconds. Big one: about 1
+            if (badFor >= Rules.GoAroundDelay && !ignoring && !goAround) { goAround = true; reason = Reason(f, kt, sink, hErr, side, hTol, cTol, notReady); }
             // Climbing away counts as going around. Climbing back up to the path doesn't.
             climbFor = (vs > 400 && h < 1000 && d < 2 && (goAround || hErr > hTol)) ? climbFor + dt : 0;
             if (climbFor > 3) { goAround = true; climbing = true; }
@@ -424,7 +448,7 @@ namespace LandingCoach
                 v.Steps = steps;
             }
             if (plane.HasSteps) v.Steps = steps;
-            if (plane.HasSteps) v.Short = climbing ? v.Cue : goAround ? (f.Stall || f.Ias < plane.Floor(f) ? "Full throttle.\nNose low until you speed up." : f.Flaps > 22 ? "Full throttle.\nFlaps to 20. Climb." : "Full throttle. Climb.") : null;
+            v.Short = climbing ? (plane.HasSteps ? v.Cue : null) : goAround ? reason : null;
             if (climbing) { v.Right = "Going around"; }
             else
             {
@@ -511,26 +535,31 @@ namespace LandingCoach
 
         string f0 = "";
         readonly Steps steps = new Steps();
+        // Written a few seconds after touchdown, and again, complete, when the approach is over.
+        string file = ""; double sinceDown;
+        void WriteLanding(string how)
+        {
+            if (Rw == null || logDir == null || rows <= 40) return;
+            try
+            {
+                Directory.CreateDirectory(logDir);
+                if (file == "")
+                {
+                    string stem = DateTime.Now.ToString("yyyy-MM-dd_HHmmss") + "_" + (Rw.Airport + "_" + Rw.Name).Replace('/', '-'); file = stem + ".csv";
+                    for (int i = 2; File.Exists(Path.Combine(logDir, file)); i++) file = stem + "_" + i + ".csv";
+                }
+                File.WriteAllText(Path.Combine(logDir, file), "# " + (plane == null ? "" : plane.Name + ", ") + f0 + ", " + Name() + ", " + how + "\r\n" + Columns + "\r\n" + log);
+            }
+            catch (Exception) { }
+        }
         void SaveLog(string how)
         {
             if (Rw != null)
             {
-                string name = "";
-                if (logDir != null && rows > 40)
-                {
-                    name = DateTime.Now.ToString("yyyy-MM-dd_HHmmss") + "_" + (Rw.Airport + "_" + Rw.Name).Replace('/', '-') + ".csv";
-                    try
-                    {
-                        Directory.CreateDirectory(logDir);
-                        string stem = name.Substring(0, name.Length - 4);
-                        for (int i = 2; File.Exists(Path.Combine(logDir, name)); i++) name = stem + "_" + i + ".csv";
-                        File.WriteAllText(Path.Combine(logDir, name), "# " + (plane == null ? "" : plane.Name + ", ") + f0 + ", " + Name() + ", " + how + "\r\n" + Columns + "\r\n" + log);
-                    }
-                    catch (Exception) { }
-                }
-                trace.Finish((plane == null ? "" : plane.Name + ", ") + Name(), how, name, plane == null || !plane.NoseKnown ? (Func<double, double>)null : plane.NoseSteady);
+                WriteLanding(how);
+                trace.Finish((plane == null ? "" : plane.Name + ", ") + Name(), how, file, plane == null || !plane.NoseKnown ? (Func<double, double>)null : plane.NoseSteady);
             }
-            log.Length = 0; rows = 0;
+            log.Length = 0; rows = 0; file = "";
         }
     }
 }

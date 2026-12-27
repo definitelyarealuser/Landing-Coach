@@ -34,7 +34,9 @@ Top number: you. Boxed number: the target.
 Amber means fix this soon. Red means act now.
 Runway line: tag on the left means you're left of the runway.
 Vert speed: minus means going down.
-Big red arrow: go around. Full throttle, then climb.
+Big red arrow: go around. Full throttle, then climb. The words under the arrow say what
+was furthest off when it was called, like "Speed too low". Small errors get about 5
+seconds to correct before the call, big ones about 1.
 Ignore, under the arrow: brings the sliders back and stops go-around calls for
 this approach only. The next approach starts fresh.
 Eye: look outside, ahead down the runway. The Cessna 172 shows words instead.

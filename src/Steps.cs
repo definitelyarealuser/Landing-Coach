@@ -11,7 +11,7 @@ namespace LandingCoach
     public class Steps
     {
         // Measured in the MSFS 2024 172: 1% of throttle is worth about 20 feet a minute of climb or descent.
-        public static double PerPercent = 20, SpeedTime = 22, NoseShare = 0.1, Wait = 6, Again = 9, Dead = 0.3, Gain = 3, MaxThrottle = 15, MaxNose = 4, SinkSmooth = 2, Keep = 0.8, RateTime = 5, SpeedSmooth = 2.5, RateUse = 1, Patience = 0, Least = 1.5, Ahead = 3, Big = 2;
+        public static double PerPercent = 20, SpeedTime = 22, NoseShare = 0.1, Wait = 6, Again = 9, Dead = 0.3, Gain = 3, MaxThrottle = 15, MaxNose = 4, SinkSmooth = 2, Keep = 0.8, RateTime = 5, SpeedSmooth = 2.5, RateUse = 1, Patience = 0, Least = 1.5, Ahead = 5, FadeAt = -0.4, FadeTo = -1.1, FadeHold = 0.5, Big = 2;
 
         // How quickly the steps react, 1 (slowest) to 5 (fastest). Slower means more averaging, a longer wait before the first step,
         // and more time between steps. A red speed always gets an answer right away.
@@ -52,7 +52,7 @@ namespace LandingCoach
             if (dt <= 0) return;
             // Losing speed fast enough to be too slow in a few seconds? Then say so before the dial does.
             quick += ((speedOff - speedWas) / dt - quick) * Math.Min(1, dt / 1.5);
-            fadeFor = speedAt < -0.5 && speedAt + quick * Ahead / 5 < -1.25 ? fadeFor + dt : 0; bool fading = fadeFor > 0.7;
+            fadeFor = speedAt < FadeAt && speedAt + quick * Ahead / 5 < FadeTo ? fadeFor + dt : 0; bool fading = fadeFor > FadeHold;
             // Smoothed, so a gust doesn't move the advice.
             rate += ((speedOff - speedWas) / dt - rate) * Math.Min(1, dt / RateTime); speedWas = speedOff;
             off += (speedOff - off) * Math.Min(1, dt / SpeedSmooth); at += (speedAt - at) * Math.Min(1, dt / SpeedSmooth); speedOff = off; speedAt = at;
@@ -71,6 +71,7 @@ namespace LandingCoach
             else if (fading) { slow = true; if (sinkNow < -60 && !below) { th = 0; no = Math.Min(no, -1); } else th = Math.Max(th, 10); }   // high or level: the nose is the cause. Otherwise it needs throttle
             if (slow) { th = Math.Max(0, th); no = Math.Min(0, no); }                           // never slower, never nose up while slow
             if (fast) th = Math.Min(0, th);
+            if (speedOff < 0 && rate < -0.2) th = Math.Max(0, th);                              // already below the target and slowing: never less throttle
             if (below && !tooSlow) no = Math.Max(0, no);                                        // below the path, never push down
             th = Math.Max(-MaxThrottle, Math.Min(MaxThrottle, th)); no = autopilot ? 0 : Math.Max(-MaxNose, Math.Min(MaxNose, no));
 
