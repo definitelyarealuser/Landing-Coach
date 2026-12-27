@@ -128,26 +128,66 @@ namespace LandingCoach
         // Your roll after touchdown runs along the real runway, so a line through it shows where the runway is and which way it points.
         // points: latitude, longitude, from touchdown until slow. Returns true if the roll was long and straight enough to trust.
         string linesFile;
+        // Finds the line. lat, lon: where feet are measured from. False if the roll was too short or not straight.
+        static bool Line(double lat, double lon, List<double[]> points, out double mx, out double my, out double ux, out double uy, out double first, out double last)
+        {
+            mx = my = ux = uy = first = last = 0;
+            double c = Math.Cos(lat * Math.PI / 180); int n = points.Count; if (n < 8) return false;
+            double[] xs = new double[n], ys = new double[n];
+            for (int i = 0; i < n; i++) { xs[i] = (points[i][1] - lon) * 60 * c * 6076.12; ys[i] = (points[i][0] - lat) * 60 * 6076.12; mx += xs[i] / n; my += ys[i] / n; }
+            if (Math.Sqrt(Math.Pow(xs[n - 1] - xs[0], 2) + Math.Pow(ys[n - 1] - ys[0], 2)) < 300) return false;
+            double xx = 0, xy = 0, yy = 0; for (int i = 0; i < n; i++) { double x = xs[i] - mx, y = ys[i] - my; xx += x * x; xy += x * y; yy += y * y; }
+            double hd = Math.PI / 2 - 0.5 * Math.Atan2(2 * xy, xx - yy); ux = Math.Sin(hd); uy = Math.Cos(hd);
+            if (ux * (xs[n - 1] - xs[0]) + uy * (ys[n - 1] - ys[0]) < 0) { ux = -ux; uy = -uy; }
+            for (int i = 0; i < n; i++) if (Math.Abs((xs[i] - mx) * uy - (ys[i] - my) * ux) > 25) return false;
+            first = (xs[0] - mx) * ux + (ys[0] - my) * uy; last = (xs[n - 1] - mx) * ux + (ys[n - 1] - my) * uy; return true;
+        }
         public bool Learn(RunwayEnd e, List<double[]> points)
         {
-            if (!e.RoughLine || points.Count < 8) return false;
-            double c = Math.Cos(e.Lat * Math.PI / 180), mx = 0, my = 0; int n = points.Count;
-            double[] xs = new double[n], ys = new double[n];
-            for (int i = 0; i < n; i++) { xs[i] = (points[i][1] - e.Lon) * 60 * c * 6076.12; ys[i] = (points[i][0] - e.Lat) * 60 * 6076.12; mx += xs[i] / n; my += ys[i] / n; }
-            double roll = Math.Sqrt(Math.Pow(xs[n - 1] - xs[0], 2) + Math.Pow(ys[n - 1] - ys[0], 2)); if (roll < 600) return false;
-            double xx = 0, xy = 0, yy = 0; for (int i = 0; i < n; i++) { double x = xs[i] - mx, y = ys[i] - my; xx += x * x; xy += x * y; yy += y * y; }
-            double hd = Math.PI / 2 - 0.5 * Math.Atan2(2 * xy, xx - yy), ux = Math.Sin(hd), uy = Math.Cos(hd);
-            if (ux * (xs[n - 1] - xs[0]) + uy * (ys[n - 1] - ys[0]) < 0) { ux = -ux; uy = -uy; }
+            double mx, my, ux, uy, first, last, c = Math.Cos(e.Lat * Math.PI / 180);
+            if (!e.RoughLine || !Line(e.Lat, e.Lon, points, out mx, out my, out ux, out uy, out first, out last)) return false;
             double deg = (Math.Atan2(ux, uy) * 180 / Math.PI + 360) % 360, turn = ((deg - e.Heading + 540) % 360 + 360) % 360 - 180;
             if (Math.Abs(turn) > 20) return false;
-            for (int i = 0; i < n; i++) if (Math.Abs((xs[i] - mx) * uy - (ys[i] - my) * ux) > 25) return false;
             // Where the start of the runway is along that line. You touched down past it and slowed down before the far end.
-            double start = -(mx * ux + my * uy), first = (xs[0] - mx) * ux + (ys[0] - my) * uy, last = (xs[n - 1] - mx) * ux + (ys[n - 1] - my) * uy;
+            double start = -(mx * ux + my * uy);
             if (last > start + e.Length) start = last - e.Length;
             if (first < start) start = first;
             SetLine(e, e.Lat + (my + start * uy) / 6076.12 / 60, e.Lon + (mx + start * ux) / 6076.12 / 60 / c, deg);
             SaveLines(); return true;
         }
+
+        // ---- Runways that aren't in the list at all ----
+        // After you land on one, it's saved. Next time the box aims you at the spot where you touched down.
+        string ownFile; int own;
+        public bool AddOwn(List<double[]> points, double ground)
+        {
+            double mx, my, ux, uy, first, last; if (points.Count == 0) return false;
+            double la = points[0][0], lo = points[0][1], c = Math.Cos(la * Math.PI / 180);
+            if (!Line(la, lo, points, out mx, out my, out ux, out uy, out first, out last)) return false;
+            double s = first - Rules.AimPoint, a = la + (my + s * uy) / 6076.12 / 60, b = lo + (mx + s * ux) / 6076.12 / 60 / c, deg = (Math.Atan2(ux, uy) * 180 / Math.PI + 360) % 360;
+            if (!PutOwn(a, b, deg, ground)) return false;
+            if (ownFile != null) try { File.AppendAllText(ownFile, string.Format(CultureInfo.InvariantCulture, "{0:0.000000}|{1:0.000000}|{2:0.00}|{3:0}\r\n", a, b, deg, ground)); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            return true;
+        }
+        bool PutOwn(double la, double lo, double deg, double ground)
+        {
+            double c = Math.Cos(la * Math.PI / 180), h = deg * Math.PI / 180, l = Rules.AimPoint * 4 / 6076.12 / 60;      // the real length isn't known. This one puts the aiming point at your touchdown
+            foreach (RunwayEnd e in Near(la, lo)) if (Math.Sqrt(Math.Pow((e.Lat - la) * 60, 2) + Math.Pow((e.Lon - lo) * 60 * c, 2)) < 1 && Math.Abs(((e.Heading - deg + 540) % 360 + 360) % 360 - 180) < 20) return false;      // an update may have added it to the list
+            string name = (++own).ToString(CultureInfo.InvariantCulture);
+            Add("Saved", name, la, lo, la + l * Math.Cos(h), lo + l * Math.Sin(h) / c, ground, ground, 0, Rules.AimPoint * 4);
+            RunwayEnd n = byName["Saved|" + name]; n.Guess = n.LineKnown = true; n.Measured = ground; return true;
+        }
+        void LoadOwn()
+        {
+            if (!File.Exists(ownFile)) return;
+            foreach (string line in File.ReadAllLines(ownFile))
+            {
+                string[] p = line.Split('|'); double[] n = new double[4]; bool ok = p.Length == 4;
+                for (int i = 0; ok && i < 4; i++) ok = double.TryParse(p[i], NumberStyles.Float, CultureInfo.InvariantCulture, out n[i]);
+                if (ok) PutOwn(n[0], n[1], n[2], n[3]);
+            }
+        }
+
         static void SetLine(RunwayEnd e, double la, double lo, double deg)
         {
             double h = deg * Math.PI / 180, l = e.Length / 6076.12 / 60; RunwayEnd o = e.Other;
@@ -177,10 +217,10 @@ namespace LandingCoach
         readonly Dictionary<string, RunwayEnd> byName = new Dictionary<string, RunwayEnd>();
         public void UseHeights(string folder)
         {
-            heightsFile = Path.Combine(folder, "runway heights.txt"); linesFile = Path.Combine(folder, "runway positions.txt");
+            heightsFile = Path.Combine(folder, "runway heights.txt"); linesFile = Path.Combine(folder, "runway positions.txt"); ownFile = Path.Combine(folder, "my runways.txt");
             try
             {
-                LoadLines();
+                LoadLines(); LoadOwn();
                 if (File.Exists(heightsFile)) foreach (string line in File.ReadAllLines(heightsFile)) { string[] p = line.Split('|'); RunwayEnd e; double v; if (p.Length > 2 && byName.TryGetValue(p[0] + "|" + p[1], out e) && double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out v)) e.Measured = v; }
                 else if (Directory.Exists(Path.Combine(folder, "landings"))) { foreach (string f in Directory.GetFiles(Path.Combine(folder, "landings"), "*.csv")) FromRecording(f); SaveHeights(); }
             }
@@ -213,7 +253,7 @@ namespace LandingCoach
         public void SaveHeights()
         {
             if (heightsFile == null) return;
-            List<string> all = new List<string>(); foreach (KeyValuePair<string, RunwayEnd> k in byName) if (!double.IsNaN(k.Value.Measured)) all.Add(k.Key + "|" + k.Value.Measured.ToString("0", CultureInfo.InvariantCulture));
+            List<string> all = new List<string>(); foreach (KeyValuePair<string, RunwayEnd> k in byName) if (!double.IsNaN(k.Value.Measured) && k.Value.Airport != "Saved") all.Add(k.Key + "|" + k.Value.Measured.ToString("0", CultureInfo.InvariantCulture));
             try { File.WriteAllLines(heightsFile, all.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
 
@@ -270,7 +310,7 @@ namespace LandingCoach
             double d, s; Place(f, e, out d, out s);
             double td = Math.Abs(Diff(f.Track, e.Heading)), an = Angle(d, s);
             double h = f.Alt - e.AimElev;
-            if (d < 0.3 || d > range || td > 35 || an > (e.RoughLine ? 20 : 12) || h < (e.RoughHeight ? -250 : -50) || h > d * 510 + 800) return 1e9;
+            if (d < 0.3 || d > range || td > (e.RoughLine ? 25 : 35) || an > (e.RoughLine ? 14 : 12) || h < (e.RoughHeight ? -250 : -50) || h > d * 510 + 800) return 1e9;
             return an + td * 0.5 + d * 0.3 + (e.RoughLine ? 3 : 0);                          // a known runway wins over an estimated one next to it
         }
 
@@ -342,9 +382,9 @@ namespace LandingCoach
         {
             if (!air)
             {
-                if (slept) { wrote = false; sinceDown = 0; AddLog(f, 0, 0, 0, 0, 0, 0, "touchdown", true); }
-                else if (rows > 0) { sinceDown += dt; AddLog(f, 0, 0, 0, 0, 0, 0, "on the ground", false); }
-                if (rows > 0 && (sinceDown > 20 || f.Gs < plane.SlowRoll)) { if (!wrote) WriteLanding("landed"); wrote = true; log.Length = 0; rows = 0; file = ""; unlisted = false; }
+                if (slept) { wrote = false; sinceDown = 0; roll.Clear(); rollAt = 0; rollTrack = 999; ground = f.Alt - f.CgHeight; AddLog(f, 0, 0, 0, 0, 0, 0, "touchdown", true); }
+                else if (rows > 0) { sinceDown += dt; Roll(f); AddLog(f, 0, 0, 0, 0, 0, 0, "on the ground", false); }
+                if (rows > 0 && (sinceDown > 20 || f.Gs < plane.SlowRoll)) { if (!wrote) { WriteLanding("landed"); if (logDir != null && runways.AddOwn(roll, ground)) { message = 15; messageText = "Runway saved. I can coach you here next time."; } } wrote = true; log.Length = 0; rows = 0; file = ""; unlisted = false; }
                 return unlisted;
             }
             if (f.RadioHeight <= 0 || f.RadioHeight > 1500 || vs > 500) { if (rows > 0) { log.Length = 0; rows = 0; file = ""; } unlisted = false; lowFor = 0; return false; }
@@ -356,6 +396,15 @@ namespace LandingCoach
                 foreach (RunwayEnd e in runways.Near(f.Lat, f.Lon)) { double d, s; Place(f, e, out d, out s); if (Math.Sqrt(d * d + s * s / 6076.12 / 6076.12) < 3) { unlisted = false; lowFor = 0; break; } }
             }
             return unlisted;
+        }
+
+        // Notes where the wheels roll, until you slow down or start turning off the runway.
+        void Roll(Flight f)
+        {
+            if (rollAt < 0 || sinceDown < rollAt) return;
+            if (sinceDown >= 1 && rollTrack > 900) rollTrack = f.Track;
+            if (f.Gs < plane.SlowRoll || rollTrack < 900 && Math.Abs(Diff(f.Track, rollTrack)) > 3) { rollAt = -1; return; }
+            rollAt = sinceDown + 0.25; roll.Add(new double[] { f.Lat, f.Lon });
         }
 
         void Find(Flight f)
@@ -421,7 +470,7 @@ namespace LandingCoach
 
             if (touched)
             {
-                sinceDown = 0; roll.Clear(); rollAt = 0;
+                sinceDown = 0; roll.Clear(); rollAt = 0; rollTrack = 999;
                 landed = true;
                 trace.Touchdown(t, h, side, Math.Abs(vs), Diff(f.Track, Rw.Heading));
                 messageText = "Down at " + N(R(Math.Abs(vs), 10)) + " feet/min. " + plane.Touch;
@@ -432,7 +481,7 @@ namespace LandingCoach
             if (landed)
             {
                 double before = sinceDown; sinceDown += dt; if (before < 3 && sinceDown >= 3) WriteLanding("landed");
-                if (Rw.RoughLine && !air && sinceDown >= rollAt && f.Gs >= plane.SlowRoll) { rollAt = sinceDown + 0.25; roll.Add(new double[] { f.Lat, f.Lon }); }
+                if (Rw.RoughLine && !air) Roll(f);
                 if (f.Gs < plane.SlowRoll) { if (logDir != null) runways.Learn(Rw, roll); SaveLog("landed"); string m = messageText; Reset(); message = 15; messageText = m.Split('.')[0] + ". Nice, you're down."; View nd = Plain(messageText); nd.Kind = "landed"; return nd; }
                 View lv = Plain(messageText); lv.Kind = "landed"; lv.Left = Name(); if (plane.HasSteps) lv.Short = "Nose up. Stay straight.\nBrake gently."; return lv;
             }
@@ -629,7 +678,7 @@ namespace LandingCoach
         string f0 = "";
         readonly Steps steps = new Steps();
         // Written a few seconds after touchdown, and again, complete, when the approach is over.
-        string file = ""; double sinceDown, rollAt; readonly List<double[]> roll = new List<double[]>();
+        string file = ""; double sinceDown, rollAt, rollTrack = 999, ground; readonly List<double[]> roll = new List<double[]>();
         void WriteLanding(string how)
         {
             if (logDir == null || rows <= 40) return;

@@ -81,7 +81,9 @@ GOOD TO KNOW
 - The Cessna and 737 nose targets are estimates until they're tuned from real landings.
 - Each approach is saved in the landings folder as a spreadsheet file.
 - About 1 airport in 10 still isn't in the runway list. The box says so when you're about to land
-  at one, and records the landing anyway.
+  at one, records the landing, and saves the runway in "my runways.txt". From then on it coaches
+  you there as "Saved runway 1", landing in the same direction. Saved runways aim at the spot
+  where you touched down. Delete the file to forget them.
 - For the sim only. Not for real flying.
 
 RUNWAY HEIGHTS
@@ -90,7 +92,7 @@ slope. After your first landing on a runway, the app saves its real height in
 "runway heights.txt" and uses it from then on. Delete that file to start over.
 
 ESTIMATED RUNWAYS
-About 14,000 airports don't publish exactly where their runway ends are, so the app works it out
+About 16,000 airports, including 1,900 closed ones the sim may still have, don't publish exactly where their runway ends are, so the app works it out
 from the airport's center, the runway's length and its number. On your first landing there:
 Height has a ~ because it can be off by 50 feet or more, and the Vert speed target follows it. Runway line is blank, and neither one can
 call a go-around. Speed works normally. Your touchdown and roll show where the runway really is, so
