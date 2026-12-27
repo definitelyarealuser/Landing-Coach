@@ -91,6 +91,13 @@ Some airports list one height for the whole field, which can be 50 feet off on a
 slope. After your first landing on a runway, the app saves its real height in
 "runway heights.txt" and uses it from then on. Delete that file to start over.
 
+RUNWAYS FROM THE SIM
+While you fly, the app reads the exact runways at every airport within about 40 miles from MSFS
+itself, a few at a time, and uses those instead of its own list. It needs a newer SimConnect.dll than
+the one in this folder. It uses one that's already on the PC, from the MSFS 2024 SDK or the PilotsDeck
+plugin, and changes nothing there. log.txt says which one it found. What it reads is saved in "sim runways.txt".
+Water runways are left out. Without a newer file, it uses its own list, as described below.
+
 ESTIMATED RUNWAYS
 About 16,000 airports, including 1,900 closed ones the sim may still have, don't publish exactly where their runway ends are, so the app works it out
 from the airport's center, the runway's length and its number. On your first landing there:
@@ -109,5 +116,5 @@ Other planes: planes.txt names the source for each one. Go-around limits come fr
 the FAA Airplane Flying Handbook. Most plane names were matched without seeing the
 plane in the sim, so check log.txt if one isn't recognized.
 You can change the limits in src\Coach.cs, src\Plane.cs and src\Fleet.cs.
-Runways: OurAirports (public domain).
+Runways: your copy of MSFS when it can be read, otherwise OurAirports (public domain).
 SimConnect.dll: Microsoft's sim connector, from the Python SimConnect package.

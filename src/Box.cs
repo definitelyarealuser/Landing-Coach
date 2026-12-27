@@ -212,7 +212,7 @@ namespace LandingCoach
             catch (Exception e) { WriteLog("update: " + e.Message); Say("Update failed. Nothing was changed.", "Update failed."); busy = false; return; }
             WriteLog("updated to version " + found.Number);
             ProcessStartInfo p = new ProcessStartInfo(Path.Combine(dir, "LandingCoach.exe")); p.WorkingDirectory = dir; p.UseShellExecute = false;
-            closing = true; sim.Close(); Process.Start(p); Close();
+            closing = true; sim.Close(); if (real != null) real.Close(); runways.SaveSim(); Process.Start(p); Close();
         }
 
         void Tick()
@@ -250,8 +250,25 @@ namespace LandingCoach
             // On a new plane, when coaching starts or stops, and every two minutes in between.
             string state = flight.Title + (coach.Rw == null) + coach.Paused;
             if (flight.Title != "" && lastFresh > now - 1 && (state != noted && now > noteAt + 3 || now > noteAt + 120)) { noted = state; noteAt = now; WriteLog(coach.Why(flight)); }
+            RealRunways(now);
             if (sim.Poll(flight)) { double step = Math.Min(0.5, now - lastFresh); lastFresh = now; Show(coach.Update(flight, step)); }
             else if (now - lastFresh > 3) { View w = new View(); w.Cue = "Sim is paused or loading."; Show(w); }
+        }
+
+        // The sim's own runways, for the airports around you.
+        SimRunways real; bool realTried; double saveAt;
+        void RealRunways(double now)
+        {
+            if (!realTried) { realTried = true; SimPipe p = SimPipe.Find(dir, WriteLog); if (p != null) real = new SimRunways(p, WriteLog); }
+            if (real == null || flight.Title == "" || Math.Abs(flight.Lat) < 0.2 && Math.Abs(flight.Lon) < 0.2) return;       // the menu sits at 0, 0
+            real.Step(now, flight.Lat, flight.Lon);
+            for (int i = 0; i < 2 && real.Ready.Count > 0; i++)
+            {
+                KeyValuePair<string, List<SimRunway>> a = real.Ready.Dequeue(); string note = runways.PutSim(a.Key, a.Value, true); if (note != null) WriteLog(note);
+                if (saveAt == 0) saveAt = now + 20;
+            }
+            coach.Refresh();
+            if (saveAt > 0 && now > saveAt && coach.Rw == null) { saveAt = 0; runways.SaveSim(); }
         }
 
         public void Show(View v)
@@ -490,7 +507,7 @@ namespace LandingCoach
             catch (Exception) { }
         }
         void WriteLog(string s) { try { File.AppendAllText(Path.Combine(dir, "log.txt"), DateTime.Now.ToString("s") + "  " + s + "\r\n"); } catch (Exception) { } }
-        protected override void OnFormClosed(FormClosedEventArgs e) { SaveSettings(); coach.Finish(); sim.Close(); base.OnFormClosed(e); }
+        protected override void OnFormClosed(FormClosedEventArgs e) { SaveSettings(); coach.Finish(); sim.Close(); if (real != null && !closing) { real.Close(); runways.SaveSim(); } base.OnFormClosed(e); }
 
         // For checking the drawing without a screen.
         public static void Picture(string dir, View v, string file)

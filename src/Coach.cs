@@ -64,10 +64,10 @@ namespace LandingCoach
         public string Airport, Name;
         public double Lat, Lon, Elev, FarElev, Heading, Length;   // Lat/Lon is where landing may begin
         public double Aim { get { return Math.Min(Rules.AimPoint, Length / 4); } }
-        public bool Guess, LineKnown, Landed;                             // Guess: worked out from the airport's center, length and runway number
+        public bool Guess, LineKnown, Landed, FromSim, Gone;                             // Guess: worked out from the airport's center, length and runway number
         public bool RoughLine { get { return Guess && !LineKnown; } }
         public bool RoughHeight { get { return Guess && double.IsNaN(Measured); } }
-        public RunwayEnd Other;
+        public RunwayEnd Other; public double Published;                 // Published: feet of runway before landing may begin
         public double Measured = double.NaN;                      // the sim's real ground height, from a touchdown here
         public double AimElev { get { return double.IsNaN(Measured) ? Elev + (FarElev - Elev) * Aim / Length : Measured; } }
     }
@@ -95,7 +95,7 @@ namespace LandingCoach
             return r;
         }
 
-        void Add(string ap, string name, double la, double lo, double la2, double lo2, double el, double el2, double disp, double len)
+        RunwayEnd Add(string ap, string name, double la, double lo, double la2, double lo2, double el, double el2, double disp, double len)
         {
             double c = Math.Cos(la * Math.PI / 180);
             double dy = (la2 - la), dx = (lo2 - lo) * c;
@@ -110,7 +110,7 @@ namespace LandingCoach
             long k = Key((int)Math.Floor(e.Lat), (int)Math.Floor(e.Lon));
             List<RunwayEnd> l;
             if (!grid.TryGetValue(k, out l)) { l = new List<RunwayEnd>(); grid[k] = l; }
-            l.Add(e); Count++; byName[ap + "|" + name] = e;
+            l.Add(e); Count++; byName[ap + "|" + name] = e; e.Published = disp; return e;
         }
 
         // The exact ends of this runway aren't published. Place it on the airport's center, along its number's direction.
@@ -210,6 +210,73 @@ namespace LandingCoach
             }
         }
 
+        // ---- Runways read from the sim ----
+        // They replace the listed ones at the same airport, and any estimated or saved runway in the same place.
+        string simFile; readonly Dictionary<string, List<SimRunway>> sims = new Dictionary<string, List<SimRunway>>();
+        static double Off(double a, double b) { return Math.Abs(((a - b + 540) % 360 + 360) % 360 - 180); }
+        static double Feet(double la, double lo, double la2, double lo2) { double x = (lo2 - lo) * Math.Cos(la * Math.PI / 180), y = la2 - la; return Math.Sqrt(x * x + y * y) * 60 * 6076.12; }
+        static void Middle(RunwayEnd e, out double la, out double lo) { double h = e.Heading * Math.PI / 180, l = e.Length / 2 / 6076.12 / 60; la = e.Lat + l * Math.Cos(h); lo = e.Lon + l * Math.Sin(h) / Math.Cos(e.Lat * Math.PI / 180); }
+
+        static bool Same(List<SimRunway> a, List<SimRunway> b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++) if (a[i].A != b[i].A || Feet(a[i].Lat, a[i].Lon, b[i].Lat, b[i].Lon) > 3 || Math.Abs(a[i].Alt - b[i].Alt) > 1 || Math.Abs(a[i].Length - b[i].Length) > 2 || Off(a[i].Heading, b[i].Heading) > 0.05 || Math.Abs(a[i].CutA - b[i].CutA) > 2 || Math.Abs(a[i].CutB - b[i].CutB) > 2) return false;
+            return true;
+        }
+        // Returns a note for the log if the sim and the published position don't agree, or null.
+        public string PutSim(string airport, List<SimRunway> list, bool save)
+        {
+            if (airport == "KFUL") return null;                                         // the demo's airport. Its published ends are exact
+            List<SimRunway> had; if (save && sims.TryGetValue(airport, out had) && Same(had, list)) return null;          // already in use from an earlier flight
+            string note = null; List<RunwayEnd> old = new List<RunwayEnd>(), exact = new List<RunwayEnd>();
+            foreach (SimRunway r in list)
+                foreach (RunwayEnd e in Near(r.Lat, r.Lon))
+                {
+                    double la, lo; Middle(e, out la, out lo); double far = Feet(la, lo, r.Lat, r.Lon), turn = Math.Min(Off(e.Heading, r.Heading), Off(e.Heading + 180, r.Heading));
+                    bool same = e.Airport == airport && far < 30000 || e.Guess && !e.FromSim && far < 6000 && turn < 25 || far < 1500 && turn < 10;
+                    if (same && !old.Contains(e)) { old.Add(e); if (!e.Guess) exact.Add(e); }
+                }
+            foreach (RunwayEnd e in old) { e.Gone = true; List<RunwayEnd> cell; if (grid.TryGetValue(Key((int)Math.Floor(e.Lat), (int)Math.Floor(e.Lon)), out cell) && cell.Remove(e)) Count--; else foreach (List<RunwayEnd> l in grid.Values) if (l.Remove(e)) { Count--; break; } string k = e.Airport + "|" + e.Name; RunwayEnd b; if (byName.TryGetValue(k, out b) && b == e) byName.Remove(k); }
+            foreach (SimRunway r in list)
+                for (int side = 0; side < 2; side++)
+                {
+                    double hd = (r.Heading + side * 180) % 360, h = hd * Math.PI / 180, l = r.Length / 2 / 6076.12 / 60, c = Math.Cos(r.Lat * Math.PI / 180), cut = side == 0 ? r.CutA : r.CutB, el = r.Alt, el2 = r.Alt;
+                    double la = r.Lat - l * Math.Cos(h), lo = r.Lon - l * Math.Sin(h) / c, la2 = r.Lat + l * Math.Cos(h), lo2 = r.Lon + l * Math.Sin(h) / c; string name = side == 0 ? r.A : r.B;
+                    // The closest published end pointing the same way knows its slope and where landing may begin.
+                    RunwayEnd near = null, was = null; double nd = 1500, wd = 6000;
+                    foreach (RunwayEnd e in exact) { double a, b; Middle(e, out a, out b); double d = Feet(a, b, r.Lat, r.Lon) - (e.Airport == airport && e.Name.TrimStart('0') == name.TrimStart('0') ? 5000 : 0); if (Off(e.Heading, hd) < 20 && d < nd) { nd = d; near = e; } }
+                    foreach (RunwayEnd e in old) { double a, b; Middle(e, out a, out b); double d = Feet(a, b, r.Lat, r.Lon); if (!double.IsNaN(e.Measured) && Off(e.Heading, hd) < 25 && d < wd) { wd = d; was = e; } }
+                    if (near != null)
+                    {
+                        double rise = near.FarElev - near.Elev; if (Math.Abs(rise) > 1 && Math.Abs(rise) < r.Length * 0.12) { el = r.Alt - rise / 2; el2 = r.Alt + rise / 2; }
+                        double dis = near.Published; if (dis > 0) cut = dis; if (near.Name.TrimStart('0') == name.TrimStart('0')) name = near.Name;
+                        if (Off(near.Heading, hd) > 3) note = airport + " " + name + ": the sim says heading " + hd.ToString("0", CultureInfo.InvariantCulture) + ", published " + near.Heading.ToString("0", CultureInfo.InvariantCulture);
+                    }
+                    RunwayEnd n = Add(airport, name, la, lo, la2, lo2, el, el2, cut, r.Length); n.FromSim = true;
+                    if (was != null && Math.Abs(was.Measured - r.Alt) < 200) n.Measured = was.Measured;
+                }
+            if (save) sims[airport] = list; return note;
+        }
+        public void SaveSim()
+        {
+            if (simFile == null) return; CultureInfo i = CultureInfo.InvariantCulture; List<string> all = new List<string>();
+            foreach (KeyValuePair<string, List<SimRunway>> a in sims) foreach (SimRunway r in a.Value) all.Add(string.Format(i, "{0}|{1}|{2}|{3:0.000000}|{4:0.000000}|{5:0.0}|{6:0}|{7:0.00}|{8:0}|{9:0}", a.Key, r.A, r.B, r.Lat, r.Lon, r.Alt, r.Length, r.Heading, r.CutA, r.CutB));
+            try { File.WriteAllLines(simFile, all.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        // What was read on earlier flights. The sim's fresh answer replaces it.
+        void LoadSim()
+        {
+            if (!File.Exists(simFile)) return;
+            foreach (string line in File.ReadAllLines(simFile))
+            {
+                string[] p = line.Split('|'); double[] n = new double[7]; bool ok = p.Length == 10;
+                for (int i = 0; ok && i < 7; i++) ok = double.TryParse(p[i + 3], NumberStyles.Float, CultureInfo.InvariantCulture, out n[i]); if (!ok) continue;
+                SimRunway r = new SimRunway(); r.A = p[1]; r.B = p[2]; r.Lat = n[0]; r.Lon = n[1]; r.Alt = n[2]; r.Length = n[3]; r.Heading = n[4]; r.CutA = n[5]; r.CutB = n[6];
+                List<SimRunway> l; if (!sims.TryGetValue(p[0], out l)) { l = new List<SimRunway>(); sims[p[0]] = l; } l.Add(r);
+            }
+            foreach (KeyValuePair<string, List<SimRunway>> a in sims) PutSim(a.Key, a.Value, false);
+        }
+
         // ---- Real runway heights ----
         // Many airports list one height for the whole field, which is wrong by 50 feet or more on a slope or hilltop.
         // The first touchdown on a runway shows its real height, so the next approach there aims at the right spot.
@@ -217,10 +284,10 @@ namespace LandingCoach
         readonly Dictionary<string, RunwayEnd> byName = new Dictionary<string, RunwayEnd>();
         public void UseHeights(string folder)
         {
-            heightsFile = Path.Combine(folder, "runway heights.txt"); linesFile = Path.Combine(folder, "runway positions.txt"); ownFile = Path.Combine(folder, "my runways.txt");
+            heightsFile = Path.Combine(folder, "runway heights.txt"); linesFile = Path.Combine(folder, "runway positions.txt"); ownFile = Path.Combine(folder, "my runways.txt"); simFile = Path.Combine(folder, "sim runways.txt");
             try
             {
-                LoadLines(); LoadOwn();
+                LoadLines(); LoadOwn(); LoadSim();
                 if (File.Exists(heightsFile)) foreach (string line in File.ReadAllLines(heightsFile)) { string[] p = line.Split('|'); RunwayEnd e; double v; if (p.Length > 2 && byName.TryGetValue(p[0] + "|" + p[1], out e) && double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out v)) e.Measured = v; }
                 else if (Directory.Exists(Path.Combine(folder, "landings"))) { foreach (string f in Directory.GetFiles(Path.Combine(folder, "landings"), "*.csv")) FromRecording(f); SaveHeights(); }
             }
@@ -351,6 +418,9 @@ namespace LandingCoach
         {
             ignoring = true; goAround = false; badFor = 0; heldCue = ""; heldLevel = 0;
         }
+        // The sim's own runway just replaced the one it's coaching. Early on, start over with the real one. Close in, keep going with what's shown.
+        public void Refresh() { if (Rw != null && Rw.Gone && !landed && !goAround && pHeight > 500) { Reset(); searchAt = 0; } }
+        double pHeight;
         public bool Ignoring { get { return ignoring; } }
 
         // For the log: why it isn't coaching right now.
@@ -500,7 +570,7 @@ namespace LandingCoach
             need = Math.Max(0, Math.Min(Rules.MaxSink, need));
 
             // ---- How far off ----
-            double hErr = h - hT, hTol = Math.Max(25, plane.PathTolerance * d) + (Rw.RoughHeight ? 50 : 0), sErr = f.Ias - sT;
+            pHeight = h; double hErr = h - hT, hTol = Math.Max(25, plane.PathTolerance * d) + (Rw.RoughHeight ? 50 : 0), sErr = f.Ias - sT;
             double pT = plane.Nose(f, sErr);
             // A runway learned from one landing can point a degree or two off, so it gets a wider band far out.
             double cTol = Rw.Guess ? Math.Max(60, (plane.LineTolerance + 100) * d) : Math.Max(40, plane.LineTolerance * d);
