@@ -210,6 +210,14 @@ namespace LandingCoach
             }
         }
 
+        // Every runway end at one airport.
+        public List<RunwayEnd> At(string airport)
+        {
+            List<RunwayEnd> l = new List<RunwayEnd>(); string k = airport + "|";
+            foreach (KeyValuePair<string, RunwayEnd> e in byName) if (e.Key.StartsWith(k, StringComparison.Ordinal)) l.Add(e.Value);
+            return l;
+        }
+
         // ---- Runways read from the sim ----
         // They replace the listed ones at the same airport, and any estimated or saved runway in the same place.
         string simFile; readonly Dictionary<string, List<SimRunway>> sims = new Dictionary<string, List<SimRunway>>();
@@ -421,6 +429,19 @@ namespace LandingCoach
         // The sim's own runway just replaced the one it's coaching. Early on, start over with the real one. Close in, keep going with what's shown.
         public void Refresh() { if (Rw != null && Rw.Gone && !landed && !goAround && pHeight > 500) { Reset(); searchAt = 0; } }
         double pHeight;
+        // Set: coach only this runway. Null: whichever one you line up with.
+        Destination goal;
+        public Destination Goal
+        {
+            get { return goal; }
+            set { goal = value; if (goal != null && Rw != null && !landed && !goal.Pick(runways.At(goal.Airport)).Contains(Rw)) Reset(); searchAt = 0; }
+        }
+        // Is this a runway in the list that isn't the chosen one?
+        bool KnownHere(Flight f)
+        {
+            foreach (RunwayEnd e in runways.Near(f.Lat, f.Lon)) { double d, s; Place(f, e, out d, out s); if (Math.Sqrt(d * d + s * s / 6076.12 / 6076.12) < 3) return true; }
+            return false;
+        }
         public bool Ignoring { get { return ignoring; } }
 
         // For the log: why it isn't coaching right now.
@@ -480,7 +501,7 @@ namespace LandingCoach
         void Find(Flight f)
         {
             RunwayEnd best = null; double bs = 1e9;
-            foreach (RunwayEnd e in runways.Near(f.Lat, f.Lon))
+            foreach (RunwayEnd e in goal == null ? runways.Near(f.Lat, f.Lon) : goal.Pick(runways.At(goal.Airport)))
             {
                 double s = Score(f, e, plane.Range);
                 if (s < bs) { bs = s; best = e; }
@@ -511,7 +532,7 @@ namespace LandingCoach
             vs += (f.Vs - vs) * Math.Min(1, dt / 0.8);
             bool air = !f.OnGround;
             bool touched = wasAir && !air; wasAir = air;
-            bool wasFlying = touched && airborne > 20; slept = wasFlying && Rw == null; airborne = air ? airborne + dt : 0;
+            bool wasFlying = touched && airborne > 20; slept = wasFlying && Rw == null && (goal == null || !KnownHere(f)); airborne = air ? airborne + dt : 0;
 
             Plane now = Plane.For(f);
             if (now != plane) { if (Rw != null) Reset(); plane = now; }
@@ -536,7 +557,7 @@ namespace LandingCoach
             }
             if (slept) trace.Single("landed at " + f.Lat.ToString("0.0000", CultureInfo.InvariantCulture) + ", " + f.Lon.ToString("0.0000", CultureInfo.InvariantCulture) + " heading " + N(f.Track) + " without waking up. Runway may be missing from the list");
             if (Rw == null && Unlisted(f, air, dt)) return Plain("This runway isn't in my list, so I can't coach it.");
-            if (Rw == null) return Plain(air ? "Line up with a runway to start coaching." : "Ready. Coaching starts when you line up to land.");
+            if (Rw == null) return Plain(goal != null ? (air ? "Line up with " + goal.Name + " to start coaching." : "Set for " + goal.Name + ". Line up to start coaching.") : air ? "Line up with a runway to start coaching." : "Ready. Coaching starts when you line up to land.");
 
             if (touched)
             {
@@ -552,7 +573,7 @@ namespace LandingCoach
             {
                 double before = sinceDown; sinceDown += dt; if (before < 3 && sinceDown >= 3) WriteLanding("landed");
                 if (Rw.RoughLine && !air) Roll(f);
-                if (f.Gs < plane.SlowRoll) { if (logDir != null) runways.Learn(Rw, roll); SaveLog("landed"); string m = messageText; Reset(); message = 15; messageText = m.Split('.')[0] + ". Nice, you're down."; View nd = Plain(messageText); nd.Kind = "landed"; return nd; }
+                if (f.Gs < plane.SlowRoll) { if (logDir != null) runways.Learn(Rw, roll); SaveLog("landed"); string m = messageText; Reset(); goal = null; message = 15; messageText = m.Split('.')[0] + ". Nice, you're down."; View nd = Plain(messageText); nd.Kind = "landed"; return nd; }
                 View lv = Plain(messageText); lv.Kind = "landed"; lv.Left = Name(); if (plane.HasSteps) lv.Short = "Nose up. Stay straight.\nBrake gently."; return lv;
             }
 

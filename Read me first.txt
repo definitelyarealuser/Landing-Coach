@@ -91,6 +91,13 @@ Some airports list one height for the whole field, which can be 50 feet off on a
 slope. After your first landing on a runway, the app saves its real height in
 "runway heights.txt" and uses it from then on. Delete that file to start over.
 
+LANDING ON THE RUNWAY IN YOUR FLIGHT PLAN
+Click "Use flight plan runway" in the box, or right-click the box. The app reads the destination from
+your MSFS flight plan and only coaches that runway, so it stays quiet when you fly past others.
+If the plan names an airport but no runway, it coaches any runway there. Click "Coach any runway" to
+go back. It also goes back by itself after you land there. If the sim saves a new plan, it follows it.
+A destination you change only in the cockpit GPS may not reach the plan file the app reads.
+
 RUNWAYS FROM THE SIM
 While you fly, the app reads the exact runways at every airport within about 40 miles from MSFS
 itself, a few at a time, and uses those instead of its own list. It needs a newer SimConnect.dll than

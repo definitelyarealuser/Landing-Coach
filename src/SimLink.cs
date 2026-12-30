@@ -14,6 +14,8 @@ namespace LandingCoach
         [DllImport(Dll)] static extern int SimConnect_RequestDataOnSimObject(IntPtr h, uint req, uint def, uint obj, int period, uint flags, uint origin, uint interval, uint limit);
         [DllImport(Dll)] static extern int SimConnect_GetNextDispatch(IntPtr h, out IntPtr data, out uint size);
 
+        [DllImport(Dll, CharSet = CharSet.Ansi)] static extern int SimConnect_RequestSystemState(IntPtr h, uint req, string state);
+
         const int Float64 = 4, String256 = 9, SimFrame = 3, EverySecond = 4;
         const int DataOffset = 40;
 
@@ -69,6 +71,10 @@ namespace LandingCoach
             h = IntPtr.Zero;
         }
 
+        // Asks the sim which flight plan file is loaded. The answer lands in PlanPath: null until it comes, empty if there's none.
+        public string PlanPath;
+        public void AskPlan() { PlanPath = null; if (h != IntPtr.Zero) SimConnect_RequestSystemState(h, 200, "FlightPlan"); }
+
         // Returns true when fresh values arrived.
         public bool Poll(Flight f)
         {
@@ -78,6 +84,11 @@ namespace LandingCoach
                 int id = Marshal.ReadInt32(p, 8);
                 if (id == 3) { Log("sim closed"); Close(); return false; }
                 if (id == 1) Log("sim reported error " + Marshal.ReadInt32(p, 12) + ", request " + Marshal.ReadInt32(p, 16) + ", item " + Marshal.ReadInt32(p, 20));
+                if (id == 15 && size > 24 && Marshal.ReadInt32(p, 12) == 200)
+                {
+                    byte[] b = new byte[Math.Min(260, (int)size - 24)]; Marshal.Copy(new IntPtr(p.ToInt64() + 24), b, 0, b.Length);
+                    int z = Array.IndexOf(b, (byte)0); PlanPath = Encoding.Default.GetString(b, 0, z < 0 ? b.Length : z);
+                }
                 if (id != 8) continue;
                 int req = Marshal.ReadInt32(p, 12);
                 if (req >= 100 && req < 100 + Names.Length)

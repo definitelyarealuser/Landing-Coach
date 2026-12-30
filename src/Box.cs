@@ -56,7 +56,7 @@ namespace LandingCoach
 
     public class Box : Form
     {
-        const float W = 310, TallH = 392, ShortH = 108, CueH = 68, StepH = 112;
+        const float W = 310, TallH = 392, ShortH = 108, PlanH = 40, CueH = 68, StepH = 112;
         bool steps = true;                          // preference: show the action suggestions
         bool words;                                 // preference: show the instruction line
         readonly double[] pos = new double[5];
@@ -115,6 +115,7 @@ namespace LandingCoach
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Open my landings folder", null, delegate { string p = Path.Combine(dir, "landings"); Directory.CreateDirectory(p); Process.Start(p); });
             menu.Items.Insert(0, new ToolStripMenuItem("Preferences...", null, delegate { ShowPreferences(); }));
+            planItem = new ToolStripMenuItem(PlanLabel, null, delegate { PlanClick(); }); menu.Items.Insert(0, planItem);
             updater = new Updater(dir);
             updateItem = new ToolStripMenuItem("Check for updates (this is version " + Updater.Version + ")"); updateItem.Click += delegate { UpdateClick(); };
             menu.Items.Add(updateItem);
@@ -162,8 +163,9 @@ namespace LandingCoach
         void StartDemo() { demoLoop = true; demoPart = 0; NextDemo(); }
         void PlayDemo(int which) { bool same = Playing(which); StopDemo(); if (same) return; coach.Finish(); demoLoop = false; demoPart = which; NextDemo(); }
         bool Playing(int which) { return demo != null && (demoPart - 1) % 2 == which; }
-        void StopDemo() { if (demo == null) return; demo = null; coach = NewCoach(); }
-        void NextDemo() { coach = new Coach(runways, null); demo = new Demo(DemoRunway(runways), demoPart % 2 == 0); demoPart++; demoPause = 0; }
+        void StopDemo() { if (demo == null) return; demo = null; coach = NewCoach(); coach.Goal = kept; }
+        Destination kept;                                   // your chosen runway, put back after a demo
+        void NextDemo() { if (demo == null) kept = coach.Goal; coach = new Coach(runways, null); demo = new Demo(DemoRunway(runways), demoPart % 2 == 0); demoPart++; demoPause = 0; }
 
         // ---- Updates ----
         // Really flying one: not paused, not on the setup screen, and the sim is still sending.
@@ -250,7 +252,7 @@ namespace LandingCoach
             // On a new plane, when coaching starts or stops, and every two minutes in between.
             string state = flight.Title + (coach.Rw == null) + coach.Paused;
             if (flight.Title != "" && lastFresh > now - 1 && (state != noted && now > noteAt + 3 || now > noteAt + 120)) { noted = state; noteAt = now; WriteLog(coach.Why(flight)); }
-            RealRunways(now);
+            RealRunways(now); PlanTick(now);
             if (sim.Poll(flight)) { double step = Math.Min(0.5, now - lastFresh); lastFresh = now; Show(coach.Update(flight, step)); }
             else if (now - lastFresh > 3) { View w = new View(); w.Cue = "Sim is paused or loading."; Show(w); }
         }
@@ -271,6 +273,50 @@ namespace LandingCoach
             if (saveAt > 0 && now > saveAt && coach.Rw == null) { saveAt = 0; runways.SaveSim(); }
         }
 
+        // ---- The runway from your flight plan ----
+        ToolStripMenuItem planItem; double planBy, stampAt; string planFile; DateTime planStamp;
+        string PlanLabel { get { return coach.Goal == null ? "Use flight plan runway" : "Coach any runway"; } }
+        // The button sits under the idle message while a flight is running.
+        bool PlanRow { get { return demo == null && !tall && view.Kind == "message" && view.Level == 0 && flight.Title != "" && sim.Connected; } }
+
+        void PlanClick()
+        {
+            if (demo != null) return;
+            if (coach.Goal != null) { coach.Goal = null; Say("OK. I'll coach any runway you line up with.", ""); return; }
+            if (!sim.Connected) { Say("Start the sim and load a flight first.", ""); return; }
+            sim.AskPlan(); planBy = watch.Elapsed.TotalSeconds + 1.5;
+        }
+
+        void PlanTick(double now)
+        {
+            if (planItem.Text != PlanLabel) planItem.Text = PlanLabel;
+            if (planBy > 0 && (sim.PlanPath != null || now > planBy))
+            {
+                planBy = 0; string f = sim.PlanPath;
+                f = PlanFile.Find(f) ?? PlanFile.Newest();
+                WriteLog("flight plan: the sim says \"" + sim.PlanPath + "\", reading " + (f ?? "nothing"));
+                if (f == null) Say("No flight plan found. Load one in the sim first.", ""); else UsePlan(f, true);
+            }
+            // A new flight or a changed plan rewrites the file. Follow it, so an old destination never sticks around.
+            if (coach.Goal != null && planFile != null && now > stampAt)
+            {
+                stampAt = now + 5;
+                try { if (File.GetLastWriteTimeUtc(planFile) != planStamp) UsePlan(planFile, false); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        void UsePlan(string f, bool asked)
+        {
+            Destination d;
+            try { DateTime at = File.GetLastWriteTimeUtc(f); d = PlanFile.Read(f); planFile = f; planStamp = at; stampAt = 0; }
+            catch (Exception e) { WriteLog("flight plan: " + e.Message); if (asked) Say("Couldn't read the flight plan. Try again.", ""); return; }
+            if (d != null && d.Same(coach.Goal)) return;
+            coach.Goal = d; WriteLog("flight plan: destination " + (d == null ? "none" : d.Name));
+            if (d == null) { Say(asked ? "Your flight plan has no destination airport." : "New plan has no destination. Coaching any runway.", ""); return; }
+            if (real != null) real.Want(d.Airport);
+            Say(d.Runway != null ? "Set to " + d.Name + " from your flight plan." : "Set to " + d.Airport + ", any runway. Your plan doesn't name one.", "");
+        }
+
         public void Show(View v)
         {
             if (news != null && watch.Elapsed.TotalSeconds < newsUntil)
@@ -278,17 +324,18 @@ namespace LandingCoach
                 // Big when the box is idle. In the header when it's coaching, so it never covers the sliders.
                 if (v.Kind == "message" && v.Level == 0) { v.Left = "Landing coach"; v.Cue = news; } else { v.Left = news; v.Right = ""; }
             }
-            float was = High; view = v; tall = v.Kind == "sliders" || v.Kind == "goaround";
-            if (was != High) Fit();
+            view = v; tall = v.Kind == "sliders" || v.Kind == "goaround";
+            if (fitted != High) Fit();
             bool lit = v.Level > 0; foreach (Tile t in v.Tiles) if (t.Level > 0) lit = true;
             double o = lit ? 1.0 : 0.82;        // see-through when nothing needs you
             if (Math.Abs(Opacity - o) > 0.01) Opacity = o;
             Invalidate();
         }
 
-        float High { get { return tall ? TallH + (Panel ? StepH : words ? CueH : 0) : ShortH; } }
+        float High { get { return tall ? TallH + (Panel ? StepH : words ? CueH : 0) : ShortH + (PlanRow ? PlanH : 0); } }
         bool Panel { get { return steps && tall && view.Steps != null; } }
-        void Fit() { ClientSize = new Size((int)Math.Round(W * scale), (int)Math.Round(High * scale)); if (IsHandleCreated && mode == 0) KeepOnScreen(); }
+        float fitted;
+        void Fit() { fitted = High; ClientSize = new Size((int)Math.Round(W * scale), (int)Math.Round(High * scale)); if (IsHandleCreated && mode == 0) KeepOnScreen(); }
         // The box grows when the steps appear. Slide it up if that would push it off the bottom.
         void KeepOnScreen() { Rectangle a = Screen.FromControl(this).Bounds; if (Bottom > a.Bottom && Height <= a.Height) Top = a.Bottom - Height; }
 
@@ -470,6 +517,7 @@ namespace LandingCoach
                 else if (v.Kind == "eyes") Eye(g, 155, 63);
                 else if (v.Kind == "landed") using (Pen p = Round(Ink[0], 6)) g.DrawLines(p, new PointF[] { new PointF(139, 64), new PointF(150, 75), new PointF(172, 51) });
             }
+            if (PlanRow) { Framed(g, Hex("878787"), Fill[0], 12, ShortH - 8, 286, 34, 8); Words(g, PlanLabel, 15, true, Ink[0], 12, ShortH - 8, 286, 34, StringAlignment.Center, false); }
             if (v.Kind == "sliders") for (int i = 0; i < v.Tiles.Count; i++) Slider(g, v.Tiles[i], i, top);
             using (Pen p = new Pen(Hex("878787"), 1.5f)) { g.DrawLine(p, W - 6, hgt - 14, W - 14, hgt - 6); g.DrawLine(p, W - 6, hgt - 10, W - 10, hgt - 6); }
         }
@@ -480,6 +528,7 @@ namespace LandingCoach
             if (e.Button != MouseButtons.Left) return;
             if (view.Kind == "goaround" && e.X > 24 * scale && e.X < 286 * scale && e.Y > (High - 72) * scale && e.Y < (High - 24) * scale) { coach.IgnoreGoAround(); return; }
             if (Offer && e.X > 222 * scale && e.Y < 32 * scale) { UpdateClick(); return; }
+            if (PlanRow && e.X > 12 * scale && e.X < 298 * scale && e.Y > (ShortH - 8) * scale && e.Y < (ShortH + 26) * scale) { PlanClick(); return; }
             int c = (int)(24 * scale); mode = e.X > ClientSize.Width - c && e.Y > ClientSize.Height - c ? 2 : 1;
             grab = mode == 2 ? MousePosition : e.Location; grabScale = scale;
         }

@@ -41,6 +41,9 @@ namespace LandingCoach
         int read; bool nearby;
 
         public SimRunways(ISimPipe p, Action<string> l) { pipe = p; log = l; }
+        // Read this airport next, however far away it is.
+        string want;
+        public void Want(string airport) { want = airport; pickAt = 0; }
         public void Close() { if (open) pipe.Close(); open = false; jobs.Clear(); }
         void Stop(string why) { log("runways from the sim: " + why + ". Using the list instead."); Close(); off = true; }
 
@@ -58,10 +61,15 @@ namespace LandingCoach
             byte[] m; for (int i = 0; i < 300 && open && (m = pipe.Next()) != null; i++) try { Read(m, now); } catch (ArgumentException) { Stop("unreadable data"); }
             if (!open) return;
             // The worldwide list didn't come, or only the nearby one works: ask for what's near, and again as you fly.
-            if (now > listAt + 20 && (ports.Count == 0 || nearby)) { nearby = true; pipe.AskList(true); listAt = now + (ports.Count == 0 ? 0 : 40); }
+            if (now > listAt + 20 && (ports.Count < 2 || nearby)) { nearby = true; pipe.AskList(true); listAt = now + (ports.Count < 2 ? 0 : 40); }
             foreach (int k in new List<int>(jobs.Keys)) if (now > jobs[k].At + 15) { jobs[k].Port.Done = jobs[k].Port.Tries >= 2; jobs.Remove(k); }
             if (now < pickAt || jobs.Count >= AtOnce) return;
             pickAt = now + 0.25;
+            if (want != null)
+            {
+                Port w; if (!ports.TryGetValue(want, out w)) { w = new Port(); w.Id = want; w.Lat = w.Lon = 999; ports[want] = w; }
+                want = null; if (!w.Done && !Busy(w)) { Request(w, now); return; }
+            }
             Port best = null; double bd = Miles; double c = Math.Cos(lat * Math.PI / 180);
             foreach (Port p in ports.Values)
             {
@@ -70,8 +78,9 @@ namespace LandingCoach
                 if (d < bd && !Busy(p)) { bd = d; best = p; }
             }
             if (best == null) { pickAt = now + 5; return; }
-            best.Tries++; Job j = new Job(); j.Port = best; j.At = now; jobs[next] = j; pipe.Ask(next, best.Id); next++;
+            Request(best, now);
         }
+        void Request(Port p, double now) { p.Tries++; Job j = new Job(); j.Port = p; j.At = now; jobs[next] = j; pipe.Ask(next, p.Id); next++; }
         bool Busy(Port p) { foreach (Job j in jobs.Values) if (j.Port == p) return true; return false; }
 
         static double D(byte[] b, int i) { return BitConverter.ToDouble(b, i); }
@@ -108,7 +117,7 @@ namespace LandingCoach
                     int z = 0; while (z < each - 27 && m[o + z] > 32 && m[o + z] < 127) z++;
                     Port p = new Port(); p.Id = Encoding.ASCII.GetString(m, o, Math.Min(z, each - 27)); p.Lat = D(m, o + each - 24); p.Lon = D(m, o + each - 16);
                     if (p.Id == "" || !(Math.Abs(p.Lat) <= 90 && Math.Abs(p.Lon) <= 180)) continue;
-                    if (!ports.ContainsKey(p.Id)) ports[p.Id] = p;
+                    Port was; if (!ports.TryGetValue(p.Id, out was)) ports[p.Id] = p; else if (was.Lat > 900) { was.Lat = p.Lat; was.Lon = p.Lon; }
                 }
                 if (had == 0 && ports.Count > 0) log("runways from the sim: getting the airport list" + (nearby ? " around you" : ""));
                 if (I(m, 20) + 1 >= I(m, 24) && had < ports.Count | had == 0) log("runways from the sim: " + ports.Count + " airports listed");
